@@ -95,6 +95,10 @@ public sealed class VpnReconnectCoordinator : IDisposable
 
     private async Task<bool> ReconnectUntilStableAsync(CancellationToken cancellationToken)
     {
+        // The real manager clears CurrentServer after a failed reconnect. Keep the
+        // original target so later attempts do not accidentally terminate without a server.
+        var originalServer = _manager.CurrentServer;
+
         while (!cancellationToken.IsCancellationRequested)
         {
             for (var attempt = 1; attempt <= _maxAttempts; attempt++)
@@ -107,7 +111,7 @@ public sealed class VpnReconnectCoordinator : IDisposable
                     return false; // Пользователь отключил VPN — не поднимаем его самопроизвольно.
                 }
 
-                var target = _nextServerProvider() ?? _manager.CurrentServer;
+                var target = _nextServerProvider() ?? originalServer ?? _manager.CurrentServer;
                 if (target is null)
                 {
                     return false;
