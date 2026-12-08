@@ -108,6 +108,15 @@ public sealed class RemoteVpnConnectionManager : IVpnConnectionManager, IConnect
     {
         await _client.EnsureConnectedAsync(IpcConnectTimeout, cancellationToken).ConfigureAwait(false);
         await SetRecoveryDelegationCoreAsync(guiOwnsRecovery: true, cancellationToken).ConfigureAwait(false);
+
+        // The service may have completed an autonomous retry while the GUI was
+        // waiting to claim ownership. Force a fresh read before router activation.
+        lock (_stateSync)
+        {
+            _syncedGeneration = -1;
+        }
+
+        await SynchronizeStateAsync(cancellationToken).ConfigureAwait(false);
     }
 
     public Task ConnectAsync(VpnServer server, CancellationToken cancellationToken = default)
