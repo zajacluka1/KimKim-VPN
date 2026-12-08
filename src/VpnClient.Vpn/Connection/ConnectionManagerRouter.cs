@@ -1,8 +1,13 @@
 using VpnClient.Core.Interfaces;
 using VpnClient.Core.Models;
-using VpnClient.Core.Services;
 
 namespace VpnClient.Vpn.Connection;
+
+/// <summary>Менеджер, который должен принимать состояние/события только когда выбран роутером.</summary>
+public interface IConnectionManagerActivation
+{
+    void SetActive(bool active);
+}
 
 /// <summary>
 /// Делегирует текущему менеджеру; позволяет синхронно стартовать с локальным
@@ -30,37 +35,51 @@ public sealed class ConnectionManagerRouter : IVpnConnectionManager
 
     public VpnServer? CurrentServer => Current.CurrentServer;
 
-    /// <summary>Отложенный переход: применится при первом отключении.</summary>
     public void DeferUpgrade(IVpnConnectionManager replacement)
     {
+        IVpnConnectionManager? previous;
         lock (_gate)
         {
+            previous = _deferred;
             _deferred = replacement;
         }
+
+        if (!ReferenceEquals(previous, replacement))
+        {
+            (previous as IConnectionManagerActivation)?.SetActive(false);
+            (previous as IDisposable)?.Dispose();
+        }
+
+        (replacement as IConnectionManagerActivation)?.SetActive(false);
     }
 
     public async Task<bool> TryUpgradeAsync(IVpnConnectionManager replacement)
     {
-        var state = await Current.GetConnectionStateAsync();
-        lock (_gate)
+        var current = Current;
+        if (ReferenceEquals(current, replacement))
         {
-            if (ReferenceEquals(_current, replacement))
-            {
-                return true;
-            }
+            return true;
         }
 
+        var state = await current.GetConnectionStateAsync().ConfigureAwait(false);
         if (state is not (VpnConnectionState.Disconnected or VpnConnectionState.Error))
         {
-            return false; // подключены локально — переключимся при следующем дисконнекте
+            return false;
         }
 
         lock (_gate)
         {
+            if (!ReferenceEquals(_current, current))
+            {
+                return false;
+            }
+
             _current = replacement;
             _deferred = null;
         }
 
+        (current as IConnectionManagerActivation)?.SetActive(false);
+        (replacement as IConnectionManagerActivation)?.SetActive(true);
         return true;
     }
 
@@ -69,7 +88,7 @@ public sealed class ConnectionManagerRouter : IVpnConnectionManager
 
     public async Task DisconnectAsync(CancellationToken cancellationToken = default)
     {
-        await Current.DisconnectAsync(cancellationToken);
+        await Current.DisconnectAsync(cancellationToken).ConfigureAwait(false);
         IVpnConnectionManager? pending;
         lock (_gate)
         {
@@ -78,7 +97,7 @@ public sealed class ConnectionManagerRouter : IVpnConnectionManager
 
         if (pending is not null)
         {
-            await TryUpgradeAsync(pending);
+            await TryUpgradeAsync(pending).ConfigureAwait(false);
         }
     }
 
