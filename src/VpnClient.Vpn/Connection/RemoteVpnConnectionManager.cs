@@ -113,14 +113,14 @@ public sealed class RemoteVpnConnectionManager : IVpnConnectionManager, IConnect
         var response = await SendAsync(IpcCommands.Connect, new ConnectRequestDto(server, configuration), cancellationToken)
             .ConfigureAwait(false);
         EnsureOk(response);
-        CurrentServer = server;
+        SetServiceStateFromCommand(VpnConnectionState.Connected, server);
     }
 
     public async Task DisconnectAsync(CancellationToken cancellationToken = default)
     {
         var response = await SendAsync(IpcCommands.Disconnect, null, cancellationToken).ConfigureAwait(false);
         EnsureOk(response);
-        CurrentServer = null;
+        SetServiceStateFromCommand(VpnConnectionState.Disconnected, null);
     }
 
     public Task ReconnectAsync(VpnServer server, CancellationToken cancellationToken = default)
@@ -301,6 +301,19 @@ public sealed class RemoteVpnConnectionManager : IVpnConnectionManager, IConnect
         _syncedGeneration = generation;
         _stateRevision++;
         PublishStateLocked(parsed.State);
+    }
+
+    private void SetServiceStateFromCommand(VpnConnectionState state, VpnServer? server)
+    {
+        lock (_stateSync)
+        {
+            _serviceState = state;
+            _hasServiceState = true;
+            _currentServer = server;
+            _syncedGeneration = _client.ConnectionGeneration;
+            _stateRevision++;
+            PublishStateLocked(state);
+        }
     }
 
     // Caller holds _stateSync: state publication is part of the same serialized
