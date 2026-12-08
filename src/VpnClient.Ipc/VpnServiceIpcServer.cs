@@ -239,6 +239,10 @@ public sealed class VpnServiceIpcServer : IAsyncDisposable
         }
         finally
         {
+            // Cancel commands that still belong to the departed GUI. Automatic
+            // Reconnect deliberately uses the service lifetime token and continues.
+            sessionCts.Cancel();
+
             // Complete accepted service operations before the outer session-close
             // observer restores autonomous recovery ownership. Reconnect commands
             // are bound to service lifetime and must not race a second coordinator.
