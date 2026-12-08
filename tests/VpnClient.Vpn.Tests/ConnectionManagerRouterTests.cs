@@ -43,6 +43,35 @@ public class ConnectionManagerRouterTests
     }
 
     [Fact]
+    public async Task Connect_waits_until_backend_handover_finishes()
+    {
+        var local = new ScriptedConnectionManager
+        {
+            State = VpnConnectionState.Disconnected,
+            StateReadStarted = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously),
+            ContinueStateRead = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously),
+        };
+        var remote = new ScriptedConnectionManager();
+        var router = new ConnectionManagerRouter(local);
+        var server = MakeServer();
+
+        var upgrade = router.TryUpgradeAsync(remote);
+        await local.StateReadStarted.Task.WaitAsync(TimeSpan.FromSeconds(5));
+
+        var connect = router.ConnectAsync(server);
+        await Task.Delay(50);
+        Assert.False(connect.IsCompleted); // serialized behind the in-progress handover
+
+        local.ContinueStateRead.SetResult();
+        Assert.True(await upgrade);
+        await connect;
+
+        Assert.Same(remote, router.Current);
+        Assert.Single(remote.ConnectedWith);
+        Assert.Empty(local.ConnectedWith);
+    }
+
+    [Fact]
     public async Task Delegates_current_server_and_state()
     {
         var local = new ScriptedConnectionManager { CurrentServer = MakeServer("abc") };
