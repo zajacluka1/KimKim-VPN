@@ -140,6 +140,21 @@ public class ConnectionManagerRouterTests
                 pipeServer,
                 IpcEnvelope.Response(ownershipRequest.Id!, ok: true),
                 CancellationToken.None);
+
+            // ClaimRecoveryOwnership refreshes service state after the service's
+            // autonomous recovery loop has been drained.
+            var refreshedStateRequest = await IpcProtocol.ReadAsync(pipeServer, CancellationToken.None);
+            Assert.NotNull(refreshedStateRequest);
+            Assert.Equal(IpcCommands.State, refreshedStateRequest.Command);
+            await IpcProtocol.WriteAsync(
+                pipeServer,
+                IpcEnvelope.Response(
+                    refreshedStateRequest.Id!,
+                    ok: true,
+                    payload: new VpnConnectionStateDto(
+                        VpnConnectionState.Connected.ToString(),
+                        MakeServer("service-active"))),
+                CancellationToken.None);
             await keepServerOpen.Task;
         });
 
