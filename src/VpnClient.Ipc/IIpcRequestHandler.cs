@@ -15,3 +15,10 @@ public sealed record ConnectRequestDto(
 
 /// <summary>Полезная нагрузка ответа statistics.</summary>
 public sealed record StatisticsDto(long? BytesSent, long? BytesReceived, DateTimeOffset? ConnectedAt);
+
+
+/// <summary>Уведомляет обработчик о закрытии сессии подключённого GUI.</summary>
+public interface IIpcClientSessionObserver
+{
+    Task OnClientDisconnectedAsync();
+}
