@@ -156,9 +156,17 @@ public sealed class VpnReconnectCoordinator : IDisposable
 
     private void OnUserConnectRequested(object? sender, EventArgs e)
     {
-        // Явное новое подключение снова разрешает автоматическое восстановление
-        // при будущей потере линка, но отменяет уже ожидающий retry.
+        // A GUI-owned service backend may issue its own reconnect while the
+        // service is finishing an already-running attempt. Let that attempt leave
+        // the manager gate cleanly; the new Connect will serialize behind it.
         Volatile.Write(ref _userDisconnected, 0);
+        if (Volatile.Read(ref _enabled) == 0)
+        {
+            Interlocked.Exchange(ref _signalPending, 0);
+            return;
+        }
+
+        // Otherwise a manual Connect cancels the service's own pending retry.
         CancelActiveRecovery();
     }
 
