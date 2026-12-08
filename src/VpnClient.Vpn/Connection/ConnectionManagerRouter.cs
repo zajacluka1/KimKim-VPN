@@ -66,6 +66,28 @@ public sealed class ConnectionManagerRouter : IVpnConnectionManager, IUserIntent
         }
     }
 
+    /// <summary>Removes and disposes a deferred backend that failed discovery or handover.</summary>
+    public bool CancelDeferredUpgrade(IVpnConnectionManager replacement)
+    {
+        bool removed;
+        lock (_gate)
+        {
+            removed = ReferenceEquals(_deferred, replacement);
+            if (removed)
+            {
+                _deferred = null;
+            }
+        }
+
+        if (removed)
+        {
+            (replacement as IConnectionManagerActivation)?.SetActive(false);
+            (replacement as IDisposable)?.Dispose();
+        }
+
+        return removed;
+    }
+
     public async Task<bool> TryUpgradeAsync(IVpnConnectionManager replacement)
     {
         await _operationGate.WaitAsync().ConfigureAwait(false);
@@ -108,6 +130,14 @@ public sealed class ConnectionManagerRouter : IVpnConnectionManager, IUserIntent
             return false;
         }
 
+        if (replacement is RemoteVpnConnectionManager remoteBackend)
+        {
+            // Transfer service reconnect ownership before publishing the new
+            // backend as active. The service restores its own recovery on pipe close.
+            await remoteBackend.ClaimRecoveryOwnershipAsync().ConfigureAwait(false);
+        }
+
+        IVpnConnectionManager? obsoleteDeferred;
         lock (_gate)
         {
             if (!ReferenceEquals(_current, current))
@@ -115,15 +145,23 @@ public sealed class ConnectionManagerRouter : IVpnConnectionManager, IUserIntent
                 return false;
             }
 
+            obsoleteDeferred = _deferred;
+            _deferred = null;
             _current = replacement;
-            if (ReferenceEquals(_deferred, replacement))
-            {
-                _deferred = null;
-            }
         }
 
         (current as IConnectionManagerActivation)?.SetActive(false);
         (replacement as IConnectionManagerActivation)?.SetActive(true);
+
+        // A reconnect may replace a stale deferred manager created for an earlier
+        // IPC session. Dispose it only after the new backend has committed.
+        if (obsoleteDeferred is not null
+            && !ReferenceEquals(obsoleteDeferred, replacement)
+            && !ReferenceEquals(obsoleteDeferred, current))
+        {
+            (obsoleteDeferred as IConnectionManagerActivation)?.SetActive(false);
+            (obsoleteDeferred as IDisposable)?.Dispose();
+        }
         return true;
     }
 
