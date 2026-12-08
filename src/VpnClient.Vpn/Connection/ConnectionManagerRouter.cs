@@ -67,6 +67,13 @@ public sealed class ConnectionManagerRouter : IVpnConnectionManager
             return false;
         }
 
+        if (replacement is RemoteVpnConnectionManager remote)
+        {
+            // The local GUI may have restarted while the system service retained a tunnel.
+            // Read the service's state before replacing the local state machine source.
+            await remote.ResynchronizeAsync().ConfigureAwait(false);
+        }
+
         lock (_gate)
         {
             if (!ReferenceEquals(_current, current))
