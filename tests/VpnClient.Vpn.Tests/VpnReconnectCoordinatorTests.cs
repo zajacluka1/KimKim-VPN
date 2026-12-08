@@ -175,11 +175,12 @@ public class VpnReconnectCoordinatorTests : IDisposable
     [Fact]
     public async Task Manual_disconnect_cancels_in_flight_retry_and_ignores_late_link_lost_signal()
     {
+        var reconnectStarted = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         var manager = new ScriptedConnectionManager
         {
             CurrentServer = MakeServer(),
             BlockReconnectUntilCanceled = true,
-            ReconnectStarted = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously),
+            ReconnectStarted = reconnectStarted,
         };
         using var coordinator = new VpnReconnectCoordinator(
             manager,
@@ -188,7 +189,7 @@ public class VpnReconnectCoordinatorTests : IDisposable
             backoffOverride: [TimeSpan.FromMilliseconds(10)]);
 
         coordinator.OnLinkLost();
-        await manager.ReconnectStarted.Task.WaitAsync(TimeSpan.FromSeconds(5));
+        await reconnectStarted.Task.WaitAsync(TimeSpan.FromSeconds(5));
 
         // Notification is emitted before the manager waits for its own operation gate.
         manager.RequestManualDisconnect();
