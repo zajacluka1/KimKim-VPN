@@ -83,6 +83,9 @@ public sealed class VpnReconnectCoordinator : IDisposable
     }
 
     /// <summary>Сигналы потери канала схлопываются, но не теряются во время работающего цикла.</summary>
+    /// <summary>The last known connected server retained while a failed reconnect clears CurrentServer.</summary>
+    public VpnServer? LastRecoveryServer => GetLastRecoveryServer();
+
     public void OnLinkLost()
     {
         if (Volatile.Read(ref _disposed) != 0
