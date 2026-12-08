@@ -1,0 +1,94 @@
+name: Build Microsoft Store MSIX
+
+on:
+  workflow_dispatch:
+  pull_request:
+    paths:
+      - "src/**"
+      - "build/**"
+      - "spike/msix/**"
+      - "spike/singbox/**"
+      - "spike/wintun/**"
+      - "Directory.*"
+      - "VpnClient.slnx"
+      - ".github/workflows/build-store-msix.yml"
+  push:
+    branches:
+      - main
+    paths:
+      - "src/**"
+      - "build/**"
+      - "spike/msix/**"
+      - "spike/singbox/**"
+      - "spike/wintun/**"
+      - "Directory.*"
+      - "VpnClient.slnx"
+      - ".github/workflows/build-store-msix.yml"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: store-msix-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build:
+    name: Build unsigned Store MSIX
+    runs-on: windows-latest
+    timeout-minutes: 45
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup .NET 8
+        uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: 8.0.x
+          cache: true
+          cache-dependency-path: |
+            Directory.Packages.props
+            **/*.csproj
+
+      - name: Build Store package
+        shell: pwsh
+        run: ./build/publish.ps1 -SkipTests -Store
+
+      - name: Validate and hash Store package
+        shell: pwsh
+        run: |
+          $packages = @(Get-ChildItem "build/store" -Filter "*.msix" -File)
+          if ($packages.Count -ne 1) {
+            throw "Expected exactly one Store MSIX in build/store, found $($packages.Count)"
+          }
+
+          $package = $packages[0]
+          $hash = (Get-FileHash -Path $package.FullName -Algorithm SHA256).Hash
+          "{0}  {1}" -f $hash, $package.Name |
+            Set-Content "build/store/SHA256SUMS.txt" -Encoding ascii
+
+          @"
+          KimKim VPN — Microsoft Store package
+
+          Package: $($package.Name)
+          SHA-256: $hash
+
+          This MSIX is intentionally unsigned. Upload it to Partner Center;
+          Microsoft Store signs the package during submission.
+
+          Before a later submission, increment Version in
+          spike/msix/Package.appxmanifest.store.xml. The DisplayName must
+          remain one of the names reserved for this app in Partner Center.
+          "@ | Set-Content "build/store/UPLOAD-NOTES.txt" -Encoding utf8
+
+      - name: Upload Microsoft Store package
+        uses: actions/upload-artifact@v4
+        with:
+          name: kimkimvpn-store-msix-${{ github.run_number }}
+          path: |
+            build/store/*.msix
+            build/store/SHA256SUMS.txt
+            build/store/UPLOAD-NOTES.txt
+          if-no-files-found: error
+          retention-days: 30
