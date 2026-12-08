@@ -85,6 +85,18 @@ public sealed class VpnServiceIpcServer : IAsyncDisposable
             }
             finally
             {
+                if (_handler is IIpcClientSessionObserver observer)
+                {
+                    try
+                    {
+                        await observer.OnClientDisconnectedAsync().ConfigureAwait(false);
+                    }
+                    catch (Exception ex)
+                    {
+                        _logger.LogWarning(ex, "IPC client-disconnected callback failed");
+                    }
+                }
+
                 lock (this)
                 {
                     if (ReferenceEquals(_current, pipe))
