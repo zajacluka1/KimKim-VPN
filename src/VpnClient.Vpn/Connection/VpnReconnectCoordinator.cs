@@ -103,9 +103,22 @@ public sealed class VpnReconnectCoordinator : IDisposable
     private void CancelActiveRecovery()
     {
         Interlocked.Exchange(ref _signalPending, 0);
+
+        CancellationTokenSource? active;
         lock (_recoverySync)
         {
-            _activeRecovery?.Cancel();
+            active = _activeRecovery;
+        }
+
+        // Cancellation callbacks may resume the recovery loop. Invoke them outside
+        // _recoverySync so its finally block can clear the active source without deadlock.
+        try
+        {
+            active?.Cancel();
+        }
+        catch (ObjectDisposedException)
+        {
+            // The recovery completed between taking the snapshot and cancelling it.
         }
     }
 
