@@ -8,6 +8,7 @@ namespace VpnClient.Ipc;
 public static class IpcCommands
 {
     public const string Connect = "connect";
+    public const string Reconnect = "reconnect";
     public const string Disconnect = "disconnect";
     public const string State = "state";
     public const string Statistics = "statistics";
