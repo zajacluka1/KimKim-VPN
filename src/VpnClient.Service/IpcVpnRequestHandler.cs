@@ -31,11 +31,20 @@ public sealed class IpcVpnRequestHandler : IIpcRequestHandler, IIpcClientSession
         switch (command)
         {
             case IpcCommands.Connect:
+            case IpcCommands.Reconnect:
             {
                 var request = payload?.Deserialize<ConnectRequestDto>()
                     ?? throw new ArgumentException("connect payload is missing");
                 _resolver.Put(request.Server.ConfigurationReference, request.Configuration);
-                await _manager.ConnectAsync(request.Server, cancellationToken);
+                if (command == IpcCommands.Reconnect)
+                {
+                    await _manager.ReconnectAsync(request.Server, cancellationToken);
+                }
+                else
+                {
+                    await _manager.ConnectAsync(request.Server, cancellationToken);
+                }
+
                 return null;
             }
 
