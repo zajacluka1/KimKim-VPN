@@ -60,7 +60,7 @@ public sealed class V2NodesCatalogProvider : IServerCatalogProvider, IConfigurat
 
         try
         {
-            return await RefreshInternalAsync(countryCode, forceKeyRefresh: false, cancellationToken);
+            return await RefreshInternalAsync(countryCode, cancellationToken);
         }
         catch (VpnException) when (_entries.TryGetValue(countryCode, out var stale))
         {
@@ -72,10 +72,10 @@ public sealed class V2NodesCatalogProvider : IServerCatalogProvider, IConfigurat
     public async Task RefreshAsync(string countryCode, CancellationToken cancellationToken = default)
     {
         ValidateCountry(countryCode);
-        await RefreshInternalAsync(countryCode, forceKeyRefresh: false, cancellationToken);
+        await RefreshInternalAsync(countryCode, cancellationToken);
     }
 
-    private async Task<IReadOnlyList<VpnServer>> RefreshInternalAsync(string countryCode, bool forceKeyRefresh, CancellationToken cancellationToken)
+    private async Task<IReadOnlyList<VpnServer>> RefreshInternalAsync(string countryCode, CancellationToken cancellationToken)
     {
         var gate = _countryGates.GetOrAdd(countryCode, _ => new SemaphoreSlim(1, 1));
         await gate.WaitAsync(cancellationToken);
@@ -87,79 +87,81 @@ public sealed class V2NodesCatalogProvider : IServerCatalogProvider, IConfigurat
                 return refreshed.Servers;
             }
 
-            if (forceKeyRefresh)
-            {
-                _keyProvider.Invalidate();
-            }
-
             var key = await _keyProvider.GetKeyAsync(cancellationToken);
             var url = new SubscriptionUrlBuilder(_config).Build(countryCode, key);
 
             // Наблюдено на реальном источнике: TLS-хендшейк к Cloudflare иногда
             // обрывается транзиентно — одна повторная попытка с паузой спасает.
-            using var response = await SendWithRetryAsync(url, cancellationToken);
-
-            if (response.StatusCode == System.Net.HttpStatusCode.Forbidden && !forceKeyRefresh)
+            var response = await SendWithRetryAsync(url, cancellationToken);
+            if (response.StatusCode == System.Net.HttpStatusCode.Forbidden)
             {
-                // Ключ мог протухнуть: сбрасываем и пробуем ровно один раз со свежим.
-                return await RefreshInternalAsync(countryCode, forceKeyRefresh: true, cancellationToken);
+                // Не вызываем RefreshInternalAsync рекурсивно: этот метод уже удерживает
+                // country gate. Повторный вход в тот же gate привёл бы к deadlock.
+                response.Dispose();
+                _keyProvider.Invalidate();
+                var freshKey = await _keyProvider.GetKeyAsync(cancellationToken);
+                var freshUrl = new SubscriptionUrlBuilder(_config).Build(countryCode, freshKey);
+                response = await SendWithRetryAsync(freshUrl, cancellationToken);
             }
 
-            if (!response.IsSuccessStatusCode)
+            using (response)
             {
-                throw new VpnException(new VpnError(
-                    VpnErrorCode.SourceUnavailable,
-                    "Server source is unavailable",
-                    $"Subscription request for '{countryCode}' failed: HTTP {(int)response.StatusCode}",
-                    isRetryable: true));
-            }
-
-            var raw = await response.Content.ReadAsStringAsync(cancellationToken);
-            if (!SubscriptionDecoder.TryDecode(raw, out var links))
-            {
-                throw new VpnException(new VpnError(
-                    VpnErrorCode.SourceUnavailable,
-                    "Server source is unavailable",
-                    $"Subscription body for '{countryCode}' is not decodable",
-                    isRetryable: true));
-            }
-
-            var now = DateTimeOffset.UtcNow;
-            var previous = _entries.TryGetValue(countryCode, out var old) ? old : null;
-            var byReference = new Dictionary<string, VpnServer>(StringComparer.Ordinal);
-
-            foreach (var link in links)
-            {
-                if (!ShareLinkParser.TryParse(link, out var configuration, out var displayName))
+                if (!response.IsSuccessStatusCode)
                 {
-                    continue;
+                    throw new VpnException(new VpnError(
+                        VpnErrorCode.SourceUnavailable,
+                        "Server source is unavailable",
+                        $"Subscription request for '{countryCode}' failed: HTTP {(int)response.StatusCode}",
+                        isRetryable: true));
                 }
 
-                var server = ServerNormalizer.Create(countryCode, configuration, displayName, now);
-                if (byReference.ContainsKey(server.ConfigurationReference))
+                var raw = await response.Content.ReadAsStringAsync(cancellationToken);
+                if (!SubscriptionDecoder.TryDecode(raw, out var links))
                 {
-                    continue; // дедуп по конфигурации, не по host:port
+                    throw new VpnException(new VpnError(
+                        VpnErrorCode.SourceUnavailable,
+                        "Server source is unavailable",
+                        $"Subscription body for '{countryCode}' is not decodable",
+                        isRetryable: true));
                 }
 
-                // Здоровье из предыдущего цикла сохраняется (обновление на месте).
-                if (previous?.Servers.FirstOrDefault(s => s.ConfigurationReference == server.ConfigurationReference) is { } existing)
+                var now = DateTimeOffset.UtcNow;
+                var previous = _entries.TryGetValue(countryCode, out var old) ? old : null;
+                var byReference = new Dictionary<string, VpnServer>(StringComparer.Ordinal);
+
+                foreach (var link in links)
                 {
-                    server.LatencyMs = existing.LatencyMs;
-                    server.IsAvailable = existing.IsAvailable;
-                    server.LastCheckedAt = existing.LastCheckedAt;
-                    server.LastSuccessfulCheckAt = existing.LastSuccessfulCheckAt;
-                    server.ConsecutiveFailures = existing.ConsecutiveFailures;
+                    if (!ShareLinkParser.TryParse(link, out var configuration, out var displayName))
+                    {
+                        continue;
+                    }
+
+                    var server = ServerNormalizer.Create(countryCode, configuration, displayName, now);
+                    if (byReference.ContainsKey(server.ConfigurationReference))
+                    {
+                        continue; // дедуп по конфигурации, не по host:port
+                    }
+
+                    // Здоровье из предыдущего цикла сохраняется (обновление на месте).
+                    if (previous?.Servers.FirstOrDefault(s => s.ConfigurationReference == server.ConfigurationReference) is { } existing)
+                    {
+                        server.LatencyMs = existing.LatencyMs;
+                        server.IsAvailable = existing.IsAvailable;
+                        server.LastCheckedAt = existing.LastCheckedAt;
+                        server.LastSuccessfulCheckAt = existing.LastSuccessfulCheckAt;
+                        server.ConsecutiveFailures = existing.ConsecutiveFailures;
+                    }
+
+                    byReference[server.ConfigurationReference] = server;
+                    _configurations[server.ConfigurationReference] = configuration;
                 }
 
-                byReference[server.ConfigurationReference] = server;
-                _configurations[server.ConfigurationReference] = configuration;
+                var merged = new CountryEntry(now, byReference.Values.ToList());
+                _entries[countryCode] = merged;
+                PersistSnapshot();
+                CountryUpdated?.Invoke(this, countryCode);
+                return merged.Servers;
             }
-
-            var merged = new CountryEntry(now, byReference.Values.ToList());
-            _entries[countryCode] = merged;
-            PersistSnapshot();
-            CountryUpdated?.Invoke(this, countryCode);
-            return merged.Servers;
         }
         finally
         {

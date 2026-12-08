@@ -1,4 +1,5 @@
 using System.Collections.ObjectModel;
+using System.Net.Http;
 using VpnClient.App.Localization;
 using VpnClient.App.Mvvm;
 using VpnClient.App.Services;
@@ -95,6 +96,7 @@ public sealed class MainViewModel : ObservableObject, IDisposable
     private bool _awaitingCountrySelection; // первый запуск без сохранённой страны
     private bool _autoConnectWhenReady;     // автоподключение при запуске ждёт первый доступный сервер
     private bool _retryUnderway;
+    private int _connectInProgress;
     private VpnServer? _requestedServer;
     private (DateTimeOffset At, long Downloaded, long Uploaded)? _lastSample;
     private AppPage _currentPage = AppPage.Home;
@@ -654,6 +656,7 @@ public sealed class MainViewModel : ObservableObject, IDisposable
 
     public bool CanConnect => State is VpnConnectionState.Disconnected or VpnConnectionState.Error
         && !_disposed
+        && Volatile.Read(ref _connectInProgress) == 0
         && HasConnectTarget;
 
     public bool CanDisconnect => State is not (VpnConnectionState.Disconnected or VpnConnectionState.Error);
@@ -805,9 +808,16 @@ public sealed class MainViewModel : ObservableObject, IDisposable
             servers = await _catalog.GetServersAsync(countryCode, cancellationToken);
             Notice = null;
         }
-        catch (VpnException)
+        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
         {
-            servers = Array.Empty<VpnServer>();
+            throw;
+        }
+        catch (Exception ex) when (ex is VpnException or HttpRequestException or TimeoutException)
+        {
+            // Не затираем последний успешный список временным отказом источника.
+            servers = _serversByCountry.TryGetValue(countryCode, out var lastGood)
+                ? lastGood
+                : Array.Empty<VpnServer>();
             Notice = Strings.Get(Strings.Keys.SourceUnavailableHint);
         }
 
@@ -1044,39 +1054,64 @@ public sealed class MainViewModel : ObservableObject, IDisposable
 
     private async Task ConnectAsync()
     {
-        const int autoAttempts = 3; // авто-режим перебирает кандидатов (§8.2), ручной — одна попытка
-        var excluded = new HashSet<string>(StringComparer.Ordinal);
-        VpnException? lastError = null;
-
-        for (var attempt = 0; attempt < (IsAutoSelect ? autoAttempts : 1); attempt++)
+        if (Interlocked.Exchange(ref _connectInProgress, 1) != 0)
         {
-            var target = IsAutoSelect ? PickAutomaticServer(excluded) : SelectedServer?.Server;
-            if (target is null)
-            {
-                break;
-            }
+            return;
+        }
 
-            try
+        Raise(nameof(CanConnect));
+        CommandRequery.Request();
+        try
+        {
+            const int autoAttempts = 3; // авто-режим перебирает кандидатов (§8.2), ручной — одна попытка
+            var excluded = new HashSet<string>(StringComparer.Ordinal);
+            VpnException? lastError = null;
+
+            for (var attempt = 0; attempt < (IsAutoSelect ? autoAttempts : 1); attempt++)
             {
-                _requestedServer = target;
-                await _vpn.ConnectAsync(target);
-                LastError = null;
-                return;
-            }
-            catch (VpnException ex)
-            {
-                lastError = ex;
-                excluded.Add(target.Id);
-                if (!ex.Error.IsRetryable)
+                var target = IsAutoSelect ? PickAutomaticServer(excluded) : SelectedServer?.Server;
+                if (target is null)
                 {
                     break;
                 }
-            }
-        }
 
-        LastError = lastError is null
-            ? Strings.Get(Strings.Keys.NoServerError)
-            : VpnClient.App.Localization.ErrorMessages.Localize(lastError.Error, Strings.Language);
+                try
+                {
+                    _requestedServer = target;
+                    await _vpn.ConnectAsync(target);
+                    LastError = null;
+                    return;
+                }
+                catch (VpnException ex)
+                {
+                    lastError = ex;
+                    excluded.Add(target.Id);
+                    if (!ex.Error.IsRetryable)
+                    {
+                        break;
+                    }
+                }
+                catch (Exception ex)
+                {
+                    lastError = new VpnException(new VpnError(
+                        VpnErrorCode.UnexpectedError,
+                        "Failed to establish VPN connection",
+                        ex.Message,
+                        isRetryable: false), ex);
+                    break;
+                }
+            }
+
+            LastError = lastError is null
+                ? Strings.Get(Strings.Keys.NoServerError)
+                : VpnClient.App.Localization.ErrorMessages.Localize(lastError.Error, Strings.Language);
+        }
+        finally
+        {
+            Interlocked.Exchange(ref _connectInProgress, 0);
+            Raise(nameof(CanConnect));
+            CommandRequery.Request();
+        }
     }
 
     /// <summary>Отключение при выходе из приложения (§8.4) — без UI-исключений.</summary>

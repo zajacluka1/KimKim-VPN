@@ -42,6 +42,7 @@ public sealed class CatalogUpdateService : BackgroundService
     private readonly object _stateGate = new();
     private readonly LinkedList<string> _recentCountries = new();
     private readonly ConcurrentDictionary<string, Queue<int>> _latencySamples = new(StringComparer.Ordinal);
+    private readonly ConcurrentDictionary<string, SemaphoreSlim> _countryCycleGates = new(StringComparer.OrdinalIgnoreCase);
     private readonly SemaphoreSlim _cycleGate = new(1, 1);
     private SemaphoreSlim _catalogLimiter = new(4);
     private SemaphoreSlim _healthLimiter = new(20);
@@ -192,31 +193,40 @@ public sealed class CatalogUpdateService : BackgroundService
 
     private async Task RefreshCountryAsync(string countryCode, CancellationToken cancellationToken)
     {
-        var refreshFailed = false;
-        await _catalogLimiter.WaitAsync(cancellationToken).ConfigureAwait(false);
+        var countryGate = _countryCycleGates.GetOrAdd(countryCode, _ => new SemaphoreSlim(1, 1));
+        await countryGate.WaitAsync(cancellationToken).ConfigureAwait(false);
         try
         {
-            await _provider.RefreshAsync(countryCode, cancellationToken).ConfigureAwait(false);
-            _logger.LogDebug("Catalog refreshed for {Country}", countryCode);
-        }
-        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
-        {
-            throw;
-        }
-        catch (Exception ex)
-        {
-            // Одна недоступная страна (в том числе сетевой сбой мимо VpnException) не должна
-            // останавливать проход по остальным.
-            refreshFailed = true;
-            var reason = ex is VpnException vpnException ? vpnException.Error.Code.ToString() : ex.GetType().Name;
-            _logger.LogWarning("Catalog refresh for {Country} failed: {Reason}", countryCode, reason);
+            var refreshFailed = false;
+            await _catalogLimiter.WaitAsync(cancellationToken).ConfigureAwait(false);
+            try
+            {
+                await _provider.RefreshAsync(countryCode, cancellationToken).ConfigureAwait(false);
+                _logger.LogDebug("Catalog refreshed for {Country}", countryCode);
+            }
+            catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+            {
+                throw;
+            }
+            catch (Exception ex)
+            {
+                // Одна недоступная страна (в том числе сетевой сбой мимо VpnException) не должна
+                // останавливать проход по остальным.
+                refreshFailed = true;
+                var reason = ex is VpnException vpnException ? vpnException.Error.Code.ToString() : ex.GetType().Name;
+                _logger.LogWarning("Catalog refresh for {Country} failed: {Reason}", countryCode, reason);
+            }
+            finally
+            {
+                _catalogLimiter.Release();
+            }
+
+            await CheckCountryCoreAsync(countryCode, refreshFailed, cancellationToken).ConfigureAwait(false);
         }
         finally
         {
-            _catalogLimiter.Release();
+            countryGate.Release();
         }
-
-        await CheckCountryAsync(countryCode, refreshFailed, cancellationToken).ConfigureAwait(false);
     }
 
     private async Task RefreshSelectedCountryAsync(string countryCode)
@@ -266,6 +276,20 @@ public sealed class CatalogUpdateService : BackgroundService
 
     /// <summary>Проверяет «созревшие» серверы страны и объявляет итог прохода.</summary>
     private async Task CheckCountryAsync(string countryCode, bool refreshFailed, CancellationToken cancellationToken)
+    {
+        var countryGate = _countryCycleGates.GetOrAdd(countryCode, _ => new SemaphoreSlim(1, 1));
+        await countryGate.WaitAsync(cancellationToken).ConfigureAwait(false);
+        try
+        {
+            await CheckCountryCoreAsync(countryCode, refreshFailed, cancellationToken).ConfigureAwait(false);
+        }
+        finally
+        {
+            countryGate.Release();
+        }
+    }
+
+    private async Task CheckCountryCoreAsync(string countryCode, bool refreshFailed, CancellationToken cancellationToken)
     {
         var servers = _provider.TryGetCachedServers(countryCode, out var cached) ? cached : [];
         try

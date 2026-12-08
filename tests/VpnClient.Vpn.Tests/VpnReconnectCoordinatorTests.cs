@@ -45,6 +45,9 @@ internal sealed class ScriptedConnectionManager : IVpnConnectionManager
         await Task.Yield();
         if (ReconnectCalls <= FailFirst)
         {
+            // Mirror VpnConnectionManager: failed ConnectCoreAsync clears CurrentServer.
+            CurrentServer = null;
+            State = VpnConnectionState.Error;
             throw new VpnException(new VpnError(VpnErrorCode.ConnectionTimeout, "x", "scripted failure", isRetryable: true));
         }
 
