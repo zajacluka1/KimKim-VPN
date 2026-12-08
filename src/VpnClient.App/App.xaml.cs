@@ -102,7 +102,21 @@ public partial class App : System.Windows.Application
         var reconnectCoordinator = new VpnReconnectCoordinator(
             router,
             nextServerProvider: () => null,
-            services.GetRequiredService<ILogger<VpnReconnectCoordinator>>());
+            services.GetRequiredService<ILogger<VpnReconnectCoordinator>>(),
+            failoverServerProvider: (current, attemptedServerIds) =>
+            {
+                if (current is null
+                    || !catalogProvider.TryGetCachedServers(current.CountryCode, out var cachedServers))
+                {
+                    return null;
+                }
+
+                return cachedServers
+                    .Where(server => server.IsAvailable && !attemptedServerIds.Contains(server.Id))
+                    .OrderBy(server => server.LatencyMs ?? int.MaxValue)
+                    .ThenBy(server => server.DisplayName, StringComparer.InvariantCulture)
+                    .FirstOrDefault();
+            });
         if (localMonitor is not null)
         {
             localMonitor.ConnectionLost += (_, _) => reconnectCoordinator.OnLinkLost();
@@ -184,7 +198,10 @@ public partial class App : System.Windows.Application
         _mainWindow.Show();
 
         _ = SafeFireAndForget(_mainViewModel.InitializeAsync(), logger, "view model init");
-        _ = SafeFireAndForget(TryUpgradeToServiceAsync(router, state, resolver, logger, _lifetimeCts.Token), logger, "service upgrade");
+        _ = SafeFireAndForget(
+            TryUpgradeToServiceAsync(router, state, resolver, reconnectCoordinator, logger, _lifetimeCts.Token),
+            logger,
+            "service upgrade");
     }
 
     /// <summary>Аварийный журнал: необработанные исключения UI-потока, домена и задач.</summary>
@@ -362,6 +379,7 @@ public partial class App : System.Windows.Application
         ConnectionManagerRouter router,
         VpnStateMachine state,
         IConfigurationResolver resolver,
+        VpnReconnectCoordinator reconnectCoordinator,
         ILogger<App> logger,
         CancellationToken cancellationToken)
     {
@@ -378,6 +396,13 @@ public partial class App : System.Windows.Application
                 remote = new RemoteVpnConnectionManager(client, state, resolver);
                 remote.SetActive(false);
                 remote.SnapshotReceived += (_, snapshot) => DispatchOnUi(() => _mainViewModel?.OnSnapshot(snapshot));
+                remote.StateChanged += (_, newState) =>
+                {
+                    if (newState == VpnConnectionState.Error)
+                    {
+                        reconnectCoordinator.OnLinkLost();
+                    }
+                };
 
                 if (await router.TryUpgradeAsync(remote))
                 {
