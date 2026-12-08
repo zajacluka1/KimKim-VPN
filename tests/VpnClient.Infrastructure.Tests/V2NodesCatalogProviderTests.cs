@@ -129,6 +129,48 @@ public class V2NodesCatalogProviderTests : IDisposable
     }
 
     [Fact]
+    public async Task Forbidden_subscription_refreshes_key_once_without_deadlocking_country_gate()
+    {
+        var homeRequests = 0;
+        var subscriptionKeys = new List<string>();
+        var config = new V2NodesSourceConfig
+        {
+            HomePageUrl = "https://unit.test/",
+            SubscriptionUrlTemplate = "https://unit.test/subscriptions/country/{cc}/?key={key}",
+            SeedKey = null,
+        };
+        var body = SubscriptionBody("trojan://pw@5.6.7.8:443#Node");
+        var handler = new FakeHttpHandler(request =>
+        {
+            if (request.RequestUri!.AbsolutePath == "/")
+            {
+                var key = Interlocked.Increment(ref homeRequests) == 1 ? "oldkey" : "newkey";
+                return FakeHttpHandler.Text($"""<input id="subscription" data-key="key={key}">""");
+            }
+
+            var keyValue = System.Web.HttpUtility.ParseQueryString(request.RequestUri.Query)["key"]!;
+            subscriptionKeys.Add(keyValue);
+            return keyValue == "oldkey"
+                ? FakeHttpHandler.Text("expired", HttpStatusCode.Forbidden)
+                : FakeHttpHandler.Text(body);
+        });
+        using var http = new HttpClient(handler);
+        var keyProvider = new SubscriptionKeyProvider(http, config, Path.Combine(_tempDir, "rotating-key.txt"));
+        var provider = new V2NodesCatalogProvider(http, keyProvider, config, cacheTtl: TimeSpan.Zero);
+
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(5));
+        var servers = await provider.GetServersAsync("de", timeout.Token);
+
+        Assert.Single(servers);
+        Assert.Equal(["oldkey", "newkey"], subscriptionKeys);
+        Assert.Equal(2, homeRequests);
+
+        // The per-country gate is released and remains usable after the key rotation retry.
+        await provider.RefreshAsync("de", timeout.Token);
+        Assert.Single(await provider.GetServersAsync("de", timeout.Token));
+    }
+
+    [Fact]
     public async Task Rejects_unsupported_country()
     {
         var provider = CreateProvider(_ => FakeHttpHandler.Text(""));
