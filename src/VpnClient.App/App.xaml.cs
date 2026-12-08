@@ -119,10 +119,22 @@ public partial class App : System.Windows.Application
             });
         if (localMonitor is not null)
         {
-            localMonitor.ConnectionLost += (_, _) => reconnectCoordinator.OnLinkLost();
+            localMonitor.ConnectionLost += (_, _) =>
+            {
+                if (ReferenceEquals(router.Current, localManager))
+                {
+                    reconnectCoordinator.OnLinkLost();
+                }
+            };
         }
 
-        localAdapter.UnexpectedExit += (_, _) => reconnectCoordinator.OnLinkLost();
+        localAdapter.UnexpectedExit += (_, _) =>
+        {
+            if (ReferenceEquals(router.Current, localManager))
+            {
+                reconnectCoordinator.OnLinkLost();
+            }
+        };
 
         _mainViewModel = new MainViewModel(
             services.GetRequiredService<IServerCatalogProvider>(),
@@ -398,7 +410,12 @@ public partial class App : System.Windows.Application
                 remote.SnapshotReceived += (_, snapshot) => DispatchOnUi(() => _mainViewModel?.OnSnapshot(snapshot));
                 remote.StateChanged += (_, newState) =>
                 {
-                    if (newState == VpnConnectionState.Error)
+                    // When the pipe is gone, service-side recovery is automatically
+                    // re-enabled by the IPC session observer. Avoid competing retries
+                    // until this GUI has a live session and has reclaimed ownership.
+                    if (newState == VpnConnectionState.Error
+                        && client.IsConnected
+                        && ReferenceEquals(router.Current, remote))
                     {
                         reconnectCoordinator.OnLinkLost();
                     }
@@ -427,11 +444,20 @@ public partial class App : System.Windows.Application
                     }
                 }
 
+                if (ReferenceEquals(router.Current, remote))
+                {
+                    await MonitorActiveServiceBackendAsync(remote, logger, cancellationToken);
+                }
+
                 return;
             }
             catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
             {
-                remote?.Dispose();
+                if (remote is not null)
+                {
+                    router.CancelDeferredUpgrade(remote);
+                    remote.Dispose();
+                }
                 if (remote is null && client is not null)
                 {
                     await client.DisposeAsync();
@@ -441,7 +467,11 @@ public partial class App : System.Windows.Application
             }
             catch (Exception ex) when (ex is TimeoutException or IOException or OperationCanceledException)
             {
-                remote?.Dispose();
+                if (remote is not null)
+                {
+                    router.CancelDeferredUpgrade(remote);
+                    remote.Dispose();
+                }
                 if (remote is null && client is not null)
                 {
                     await client.DisposeAsync();
@@ -451,6 +481,40 @@ public partial class App : System.Windows.Application
             }
 
             await Task.Delay(TimeSpan.FromSeconds(10), cancellationToken);
+        }
+    }
+
+    private static async Task MonitorActiveServiceBackendAsync(
+        RemoteVpnConnectionManager remote,
+        ILogger logger,
+        CancellationToken cancellationToken)
+    {
+        // Keep the IPC session alive while this GUI owns recovery. When the pipe
+        // drops, the service resumes autonomous recovery; the next successful
+        // resynchronization reclaims GUI ownership for catalog-based failover.
+        while (!cancellationToken.IsCancellationRequested)
+        {
+            try
+            {
+                await remote.ResynchronizeAsync(cancellationToken).ConfigureAwait(false);
+            }
+            catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+            {
+                return;
+            }
+            catch (Exception ex) when (ex is IOException or TimeoutException or VpnException or ObjectDisposedException)
+            {
+                logger.LogWarning("Service IPC resynchronization failed; service retains recovery ownership: {Message}", ex.Message);
+            }
+
+            try
+            {
+                await Task.Delay(TimeSpan.FromSeconds(5), cancellationToken).ConfigureAwait(false);
+            }
+            catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+            {
+                return;
+            }
         }
     }
 
