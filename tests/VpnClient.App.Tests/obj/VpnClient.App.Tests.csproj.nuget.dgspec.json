@@ -1,0 +1,588 @@
+{
+  "format": 1,
+  "restore": {
+    "C:\\Users\\John\\works\\KimKim-VPN\\tests\\VpnClient.App.Tests\\VpnClient.App.Tests.csproj": {}
+  },
+  "projects": {
+    "C:\\Users\\John\\works\\KimKim-VPN\\src\\VpnClient.App\\VpnClient.App.csproj": {
+      "version": "0.1.0",
+      "restore": {
+        "projectUniqueName": "C:\\Users\\John\\works\\KimKim-VPN\\src\\VpnClient.App\\VpnClient.App.csproj",
+        "projectName": "VpnClient.App",
+        "projectPath": "C:\\Users\\John\\works\\KimKim-VPN\\src\\VpnClient.App\\VpnClient.App.csproj",
+        "packagesPath": "C:\\Users\\John\\.nuget\\packages\\",
+        "outputPath": "C:\\Users\\John\\works\\KimKim-VPN\\src\\VpnClient.App\\obj\\",
+        "projectStyle": "PackageReference",
+        "centralPackageVersionsManagementEnabled": true,
+        "fallbackFolders": [
+          "C:\\Program Files (x86)\\Microsoft Visual Studio\\Shared\\NuGetPackages"
+        ],
+        "configFilePaths": [
+          "C:\\Users\\John\\AppData\\Roaming\\NuGet\\NuGet.Config",
+          "C:\\Program Files (x86)\\NuGet\\Config\\Microsoft.VisualStudio.FallbackLocation.config",
+          "C:\\Program Files (x86)\\NuGet\\Config\\Microsoft.VisualStudio.Offline.config"
+        ],
+        "originalTargetFrameworks": [
+          "net8.0-windows"
+        ],
+        "sources": {
+          "C:\\Program Files (x86)\\Microsoft SDKs\\NuGetPackages\\": {},
+          "https://api.nuget.org/v3/index.json": {}
+        },
+        "frameworks": {
+          "net8.0-windows7.0": {
+            "targetAlias": "net8.0-windows",
+            "projectReferences": {
+              "C:\\Users\\John\\works\\KimKim-VPN\\src\\VpnClient.Core\\VpnClient.Core.csproj": {
+                "projectPath": "C:\\Users\\John\\works\\KimKim-VPN\\src\\VpnClient.Core\\VpnClient.Core.csproj"
+              },
+              "C:\\Users\\John\\works\\KimKim-VPN\\src\\VpnClient.Infrastructure\\VpnClient.Infrastructure.csproj": {
+                "projectPath": "C:\\Users\\John\\works\\KimKim-VPN\\src\\VpnClient.Infrastructure\\VpnClient.Infrastructure.csproj"
+              },
+              "C:\\Users\\John\\works\\KimKim-VPN\\src\\VpnClient.Ipc\\VpnClient.Ipc.csproj": {
+                "projectPath": "C:\\Users\\John\\works\\KimKim-VPN\\src\\VpnClient.Ipc\\VpnClient.Ipc.csproj"
+              },
+              "C:\\Users\\John\\works\\KimKim-VPN\\src\\VpnClient.Vpn\\VpnClient.Vpn.csproj": {
+                "projectPath": "C:\\Users\\John\\works\\KimKim-VPN\\src\\VpnClient.Vpn\\VpnClient.Vpn.csproj"
+              }
+            }
+          }
+        },
+        "warningProperties": {
+          "allWarningsAsErrors": true,
+          "warnAsError": [
+            "NU1605"
+          ]
+        },
+        "restoreAuditProperties": {
+          "enableAudit": "true",
+          "auditLevel": "low",
+          "auditMode": "direct"
+        },
+        "SdkAnalysisLevel": "10.0.100"
+      },
+      "frameworks": {
+        "net8.0-windows7.0": {
+          "targetAlias": "net8.0-windows",
+          "dependencies": {
+            "Microsoft.Extensions.Hosting": {
+              "target": "Package",
+              "version": "[8.0.1, )",
+              "versionCentrallyManaged": true
+            },
+            "Microsoft.Extensions.Http": {
+              "target": "Package",
+              "version": "[8.0.1, )",
+              "versionCentrallyManaged": true
+            }
+          },
+          "centralPackageVersions": {
+            "coverlet.collector": "6.0.2",
+            "Microsoft.Extensions.Hosting": "8.0.1",
+            "Microsoft.Extensions.Hosting.Abstractions": "8.0.1",
+            "Microsoft.Extensions.Hosting.WindowsServices": "8.0.1",
+            "Microsoft.Extensions.Http": "8.0.1",
+            "Microsoft.Extensions.Logging.Abstractions": "8.0.2",
+            "Microsoft.NET.Test.Sdk": "17.11.1",
+            "System.Security.Cryptography.ProtectedData": "8.0.0",
+            "xunit": "2.9.2",
+            "xunit.runner.visualstudio": "2.8.2"
+          },
+          "imports": [
+            "net461",
+            "net462",
+            "net47",
+            "net471",
+            "net472",
+            "net48",
+            "net481"
+          ],
+          "assetTargetFallback": true,
+          "warn": true,
+          "frameworkReferences": {
+            "Microsoft.NETCore.App": {
+              "privateAssets": "all"
+            },
+            "Microsoft.WindowsDesktop.App": {
+              "privateAssets": "none"
+            }
+          },
+          "runtimeIdentifierGraphPath": "C:\\Program Files\\dotnet\\sdk\\10.0.103/PortableRuntimeIdentifierGraph.json"
+        }
+      }
+    },
+    "C:\\Users\\John\\works\\KimKim-VPN\\src\\VpnClient.Core\\VpnClient.Core.csproj": {
+      "version": "0.1.0",
+      "restore": {
+        "projectUniqueName": "C:\\Users\\John\\works\\KimKim-VPN\\src\\VpnClient.Core\\VpnClient.Core.csproj",
+        "projectName": "VpnClient.Core",
+        "projectPath": "C:\\Users\\John\\works\\KimKim-VPN\\src\\VpnClient.Core\\VpnClient.Core.csproj",
+        "packagesPath": "C:\\Users\\John\\.nuget\\packages\\",
+        "outputPath": "C:\\Users\\John\\works\\KimKim-VPN\\src\\VpnClient.Core\\obj\\",
+        "projectStyle": "PackageReference",
+        "centralPackageVersionsManagementEnabled": true,
+        "fallbackFolders": [
+          "C:\\Program Files (x86)\\Microsoft Visual Studio\\Shared\\NuGetPackages"
+        ],
+        "configFilePaths": [
+          "C:\\Users\\John\\AppData\\Roaming\\NuGet\\NuGet.Config",
+          "C:\\Program Files (x86)\\NuGet\\Config\\Microsoft.VisualStudio.FallbackLocation.config",
+          "C:\\Program Files (x86)\\NuGet\\Config\\Microsoft.VisualStudio.Offline.config"
+        ],
+        "originalTargetFrameworks": [
+          "net8.0"
+        ],
+        "sources": {
+          "C:\\Program Files (x86)\\Microsoft SDKs\\NuGetPackages\\": {},
+          "https://api.nuget.org/v3/index.json": {}
+        },
+        "frameworks": {
+          "net8.0": {
+            "targetAlias": "net8.0",
+            "projectReferences": {}
+          }
+        },
+        "warningProperties": {
+          "allWarningsAsErrors": true,
+          "warnAsError": [
+            "NU1605"
+          ]
+        },
+        "restoreAuditProperties": {
+          "enableAudit": "true",
+          "auditLevel": "low",
+          "auditMode": "direct"
+        },
+        "SdkAnalysisLevel": "10.0.100"
+      },
+      "frameworks": {
+        "net8.0": {
+          "targetAlias": "net8.0",
+          "centralPackageVersions": {
+            "coverlet.collector": "6.0.2",
+            "Microsoft.Extensions.Hosting": "8.0.1",
+            "Microsoft.Extensions.Hosting.Abstractions": "8.0.1",
+            "Microsoft.Extensions.Hosting.WindowsServices": "8.0.1",
+            "Microsoft.Extensions.Http": "8.0.1",
+            "Microsoft.Extensions.Logging.Abstractions": "8.0.2",
+            "Microsoft.NET.Test.Sdk": "17.11.1",
+            "System.Security.Cryptography.ProtectedData": "8.0.0",
+            "xunit": "2.9.2",
+            "xunit.runner.visualstudio": "2.8.2"
+          },
+          "imports": [
+            "net461",
+            "net462",
+            "net47",
+            "net471",
+            "net472",
+            "net48",
+            "net481"
+          ],
+          "assetTargetFallback": true,
+          "warn": true,
+          "frameworkReferences": {
+            "Microsoft.NETCore.App": {
+              "privateAssets": "all"
+            }
+          },
+          "runtimeIdentifierGraphPath": "C:\\Program Files\\dotnet\\sdk\\10.0.103/PortableRuntimeIdentifierGraph.json"
+        }
+      }
+    },
+    "C:\\Users\\John\\works\\KimKim-VPN\\src\\VpnClient.Infrastructure\\VpnClient.Infrastructure.csproj": {
+      "version": "0.1.0",
+      "restore": {
+        "projectUniqueName": "C:\\Users\\John\\works\\KimKim-VPN\\src\\VpnClient.Infrastructure\\VpnClient.Infrastructure.csproj",
+        "projectName": "VpnClient.Infrastructure",
+        "projectPath": "C:\\Users\\John\\works\\KimKim-VPN\\src\\VpnClient.Infrastructure\\VpnClient.Infrastructure.csproj",
+        "packagesPath": "C:\\Users\\John\\.nuget\\packages\\",
+        "outputPath": "C:\\Users\\John\\works\\KimKim-VPN\\src\\VpnClient.Infrastructure\\obj\\",
+        "projectStyle": "PackageReference",
+        "centralPackageVersionsManagementEnabled": true,
+        "fallbackFolders": [
+          "C:\\Program Files (x86)\\Microsoft Visual Studio\\Shared\\NuGetPackages"
+        ],
+        "configFilePaths": [
+          "C:\\Users\\John\\AppData\\Roaming\\NuGet\\NuGet.Config",
+          "C:\\Program Files (x86)\\NuGet\\Config\\Microsoft.VisualStudio.FallbackLocation.config",
+          "C:\\Program Files (x86)\\NuGet\\Config\\Microsoft.VisualStudio.Offline.config"
+        ],
+        "originalTargetFrameworks": [
+          "net8.0-windows"
+        ],
+        "sources": {
+          "C:\\Program Files (x86)\\Microsoft SDKs\\NuGetPackages\\": {},
+          "https://api.nuget.org/v3/index.json": {}
+        },
+        "frameworks": {
+          "net8.0-windows7.0": {
+            "targetAlias": "net8.0-windows",
+            "projectReferences": {
+              "C:\\Users\\John\\works\\KimKim-VPN\\src\\VpnClient.Core\\VpnClient.Core.csproj": {
+                "projectPath": "C:\\Users\\John\\works\\KimKim-VPN\\src\\VpnClient.Core\\VpnClient.Core.csproj"
+              }
+            }
+          }
+        },
+        "warningProperties": {
+          "allWarningsAsErrors": true,
+          "warnAsError": [
+            "NU1605"
+          ]
+        },
+        "restoreAuditProperties": {
+          "enableAudit": "true",
+          "auditLevel": "low",
+          "auditMode": "direct"
+        },
+        "SdkAnalysisLevel": "10.0.100"
+      },
+      "frameworks": {
+        "net8.0-windows7.0": {
+          "targetAlias": "net8.0-windows",
+          "dependencies": {
+            "Microsoft.Extensions.Hosting.Abstractions": {
+              "target": "Package",
+              "version": "[8.0.1, )",
+              "versionCentrallyManaged": true
+            },
+            "Microsoft.Extensions.Logging.Abstractions": {
+              "target": "Package",
+              "version": "[8.0.2, )",
+              "versionCentrallyManaged": true
+            },
+            "System.Security.Cryptography.ProtectedData": {
+              "target": "Package",
+              "version": "[8.0.0, )",
+              "versionCentrallyManaged": true
+            }
+          },
+          "centralPackageVersions": {
+            "coverlet.collector": "6.0.2",
+            "Microsoft.Extensions.Hosting": "8.0.1",
+            "Microsoft.Extensions.Hosting.Abstractions": "8.0.1",
+            "Microsoft.Extensions.Hosting.WindowsServices": "8.0.1",
+            "Microsoft.Extensions.Http": "8.0.1",
+            "Microsoft.Extensions.Logging.Abstractions": "8.0.2",
+            "Microsoft.NET.Test.Sdk": "17.11.1",
+            "System.Security.Cryptography.ProtectedData": "8.0.0",
+            "xunit": "2.9.2",
+            "xunit.runner.visualstudio": "2.8.2"
+          },
+          "imports": [
+            "net461",
+            "net462",
+            "net47",
+            "net471",
+            "net472",
+            "net48",
+            "net481"
+          ],
+          "assetTargetFallback": true,
+          "warn": true,
+          "frameworkReferences": {
+            "Microsoft.NETCore.App": {
+              "privateAssets": "all"
+            }
+          },
+          "runtimeIdentifierGraphPath": "C:\\Program Files\\dotnet\\sdk\\10.0.103/PortableRuntimeIdentifierGraph.json"
+        }
+      }
+    },
+    "C:\\Users\\John\\works\\KimKim-VPN\\src\\VpnClient.Ipc\\VpnClient.Ipc.csproj": {
+      "version": "0.1.0",
+      "restore": {
+        "projectUniqueName": "C:\\Users\\John\\works\\KimKim-VPN\\src\\VpnClient.Ipc\\VpnClient.Ipc.csproj",
+        "projectName": "VpnClient.Ipc",
+        "projectPath": "C:\\Users\\John\\works\\KimKim-VPN\\src\\VpnClient.Ipc\\VpnClient.Ipc.csproj",
+        "packagesPath": "C:\\Users\\John\\.nuget\\packages\\",
+        "outputPath": "C:\\Users\\John\\works\\KimKim-VPN\\src\\VpnClient.Ipc\\obj\\",
+        "projectStyle": "PackageReference",
+        "centralPackageVersionsManagementEnabled": true,
+        "fallbackFolders": [
+          "C:\\Program Files (x86)\\Microsoft Visual Studio\\Shared\\NuGetPackages"
+        ],
+        "configFilePaths": [
+          "C:\\Users\\John\\AppData\\Roaming\\NuGet\\NuGet.Config",
+          "C:\\Program Files (x86)\\NuGet\\Config\\Microsoft.VisualStudio.FallbackLocation.config",
+          "C:\\Program Files (x86)\\NuGet\\Config\\Microsoft.VisualStudio.Offline.config"
+        ],
+        "originalTargetFrameworks": [
+          "net8.0-windows"
+        ],
+        "sources": {
+          "C:\\Program Files (x86)\\Microsoft SDKs\\NuGetPackages\\": {},
+          "https://api.nuget.org/v3/index.json": {}
+        },
+        "frameworks": {
+          "net8.0-windows7.0": {
+            "targetAlias": "net8.0-windows",
+            "projectReferences": {
+              "C:\\Users\\John\\works\\KimKim-VPN\\src\\VpnClient.Core\\VpnClient.Core.csproj": {
+                "projectPath": "C:\\Users\\John\\works\\KimKim-VPN\\src\\VpnClient.Core\\VpnClient.Core.csproj"
+              }
+            }
+          }
+        },
+        "warningProperties": {
+          "allWarningsAsErrors": true,
+          "warnAsError": [
+            "NU1605"
+          ]
+        },
+        "restoreAuditProperties": {
+          "enableAudit": "true",
+          "auditLevel": "low",
+          "auditMode": "direct"
+        },
+        "SdkAnalysisLevel": "10.0.100"
+      },
+      "frameworks": {
+        "net8.0-windows7.0": {
+          "targetAlias": "net8.0-windows",
+          "dependencies": {
+            "Microsoft.Extensions.Logging.Abstractions": {
+              "target": "Package",
+              "version": "[8.0.2, )",
+              "versionCentrallyManaged": true
+            }
+          },
+          "centralPackageVersions": {
+            "coverlet.collector": "6.0.2",
+            "Microsoft.Extensions.Hosting": "8.0.1",
+            "Microsoft.Extensions.Hosting.Abstractions": "8.0.1",
+            "Microsoft.Extensions.Hosting.WindowsServices": "8.0.1",
+            "Microsoft.Extensions.Http": "8.0.1",
+            "Microsoft.Extensions.Logging.Abstractions": "8.0.2",
+            "Microsoft.NET.Test.Sdk": "17.11.1",
+            "System.Security.Cryptography.ProtectedData": "8.0.0",
+            "xunit": "2.9.2",
+            "xunit.runner.visualstudio": "2.8.2"
+          },
+          "imports": [
+            "net461",
+            "net462",
+            "net47",
+            "net471",
+            "net472",
+            "net48",
+            "net481"
+          ],
+          "assetTargetFallback": true,
+          "warn": true,
+          "frameworkReferences": {
+            "Microsoft.NETCore.App": {
+              "privateAssets": "all"
+            }
+          },
+          "runtimeIdentifierGraphPath": "C:\\Program Files\\dotnet\\sdk\\10.0.103/PortableRuntimeIdentifierGraph.json"
+        }
+      }
+    },
+    "C:\\Users\\John\\works\\KimKim-VPN\\src\\VpnClient.Vpn\\VpnClient.Vpn.csproj": {
+      "version": "0.1.0",
+      "restore": {
+        "projectUniqueName": "C:\\Users\\John\\works\\KimKim-VPN\\src\\VpnClient.Vpn\\VpnClient.Vpn.csproj",
+        "projectName": "VpnClient.Vpn",
+        "projectPath": "C:\\Users\\John\\works\\KimKim-VPN\\src\\VpnClient.Vpn\\VpnClient.Vpn.csproj",
+        "packagesPath": "C:\\Users\\John\\.nuget\\packages\\",
+        "outputPath": "C:\\Users\\John\\works\\KimKim-VPN\\src\\VpnClient.Vpn\\obj\\",
+        "projectStyle": "PackageReference",
+        "centralPackageVersionsManagementEnabled": true,
+        "fallbackFolders": [
+          "C:\\Program Files (x86)\\Microsoft Visual Studio\\Shared\\NuGetPackages"
+        ],
+        "configFilePaths": [
+          "C:\\Users\\John\\AppData\\Roaming\\NuGet\\NuGet.Config",
+          "C:\\Program Files (x86)\\NuGet\\Config\\Microsoft.VisualStudio.FallbackLocation.config",
+          "C:\\Program Files (x86)\\NuGet\\Config\\Microsoft.VisualStudio.Offline.config"
+        ],
+        "originalTargetFrameworks": [
+          "net8.0-windows"
+        ],
+        "sources": {
+          "C:\\Program Files (x86)\\Microsoft SDKs\\NuGetPackages\\": {},
+          "https://api.nuget.org/v3/index.json": {}
+        },
+        "frameworks": {
+          "net8.0-windows7.0": {
+            "targetAlias": "net8.0-windows",
+            "projectReferences": {
+              "C:\\Users\\John\\works\\KimKim-VPN\\src\\VpnClient.Core\\VpnClient.Core.csproj": {
+                "projectPath": "C:\\Users\\John\\works\\KimKim-VPN\\src\\VpnClient.Core\\VpnClient.Core.csproj"
+              },
+              "C:\\Users\\John\\works\\KimKim-VPN\\src\\VpnClient.Ipc\\VpnClient.Ipc.csproj": {
+                "projectPath": "C:\\Users\\John\\works\\KimKim-VPN\\src\\VpnClient.Ipc\\VpnClient.Ipc.csproj"
+              }
+            }
+          }
+        },
+        "warningProperties": {
+          "allWarningsAsErrors": true,
+          "warnAsError": [
+            "NU1605"
+          ]
+        },
+        "restoreAuditProperties": {
+          "enableAudit": "true",
+          "auditLevel": "low",
+          "auditMode": "direct"
+        },
+        "SdkAnalysisLevel": "10.0.100"
+      },
+      "frameworks": {
+        "net8.0-windows7.0": {
+          "targetAlias": "net8.0-windows",
+          "dependencies": {
+            "Microsoft.Extensions.Logging.Abstractions": {
+              "target": "Package",
+              "version": "[8.0.2, )",
+              "versionCentrallyManaged": true
+            }
+          },
+          "centralPackageVersions": {
+            "coverlet.collector": "6.0.2",
+            "Microsoft.Extensions.Hosting": "8.0.1",
+            "Microsoft.Extensions.Hosting.Abstractions": "8.0.1",
+            "Microsoft.Extensions.Hosting.WindowsServices": "8.0.1",
+            "Microsoft.Extensions.Http": "8.0.1",
+            "Microsoft.Extensions.Logging.Abstractions": "8.0.2",
+            "Microsoft.NET.Test.Sdk": "17.11.1",
+            "System.Security.Cryptography.ProtectedData": "8.0.0",
+            "xunit": "2.9.2",
+            "xunit.runner.visualstudio": "2.8.2"
+          },
+          "imports": [
+            "net461",
+            "net462",
+            "net47",
+            "net471",
+            "net472",
+            "net48",
+            "net481"
+          ],
+          "assetTargetFallback": true,
+          "warn": true,
+          "frameworkReferences": {
+            "Microsoft.NETCore.App": {
+              "privateAssets": "all"
+            }
+          },
+          "runtimeIdentifierGraphPath": "C:\\Program Files\\dotnet\\sdk\\10.0.103/PortableRuntimeIdentifierGraph.json"
+        }
+      }
+    },
+    "C:\\Users\\John\\works\\KimKim-VPN\\tests\\VpnClient.App.Tests\\VpnClient.App.Tests.csproj": {
+      "version": "0.1.0",
+      "restore": {
+        "projectUniqueName": "C:\\Users\\John\\works\\KimKim-VPN\\tests\\VpnClient.App.Tests\\VpnClient.App.Tests.csproj",
+        "projectName": "VpnClient.App.Tests",
+        "projectPath": "C:\\Users\\John\\works\\KimKim-VPN\\tests\\VpnClient.App.Tests\\VpnClient.App.Tests.csproj",
+        "packagesPath": "C:\\Users\\John\\.nuget\\packages\\",
+        "outputPath": "C:\\Users\\John\\works\\KimKim-VPN\\tests\\VpnClient.App.Tests\\obj\\",
+        "projectStyle": "PackageReference",
+        "centralPackageVersionsManagementEnabled": true,
+        "fallbackFolders": [
+          "C:\\Program Files (x86)\\Microsoft Visual Studio\\Shared\\NuGetPackages"
+        ],
+        "configFilePaths": [
+          "C:\\Users\\John\\AppData\\Roaming\\NuGet\\NuGet.Config",
+          "C:\\Program Files (x86)\\NuGet\\Config\\Microsoft.VisualStudio.FallbackLocation.config",
+          "C:\\Program Files (x86)\\NuGet\\Config\\Microsoft.VisualStudio.Offline.config"
+        ],
+        "originalTargetFrameworks": [
+          "net8.0-windows"
+        ],
+        "sources": {
+          "C:\\Program Files (x86)\\Microsoft SDKs\\NuGetPackages\\": {},
+          "https://api.nuget.org/v3/index.json": {}
+        },
+        "frameworks": {
+          "net8.0-windows7.0": {
+            "targetAlias": "net8.0-windows",
+            "projectReferences": {
+              "C:\\Users\\John\\works\\KimKim-VPN\\src\\VpnClient.App\\VpnClient.App.csproj": {
+                "projectPath": "C:\\Users\\John\\works\\KimKim-VPN\\src\\VpnClient.App\\VpnClient.App.csproj"
+              },
+              "C:\\Users\\John\\works\\KimKim-VPN\\src\\VpnClient.Vpn\\VpnClient.Vpn.csproj": {
+                "projectPath": "C:\\Users\\John\\works\\KimKim-VPN\\src\\VpnClient.Vpn\\VpnClient.Vpn.csproj"
+              }
+            }
+          }
+        },
+        "warningProperties": {
+          "allWarningsAsErrors": true,
+          "warnAsError": [
+            "NU1605"
+          ]
+        },
+        "restoreAuditProperties": {
+          "enableAudit": "true",
+          "auditLevel": "low",
+          "auditMode": "direct"
+        },
+        "SdkAnalysisLevel": "10.0.100"
+      },
+      "frameworks": {
+        "net8.0-windows7.0": {
+          "targetAlias": "net8.0-windows",
+          "dependencies": {
+            "Microsoft.NET.Test.Sdk": {
+              "target": "Package",
+              "version": "[17.11.1, )",
+              "versionCentrallyManaged": true
+            },
+            "coverlet.collector": {
+              "target": "Package",
+              "version": "[6.0.2, )",
+              "versionCentrallyManaged": true
+            },
+            "xunit": {
+              "target": "Package",
+              "version": "[2.9.2, )",
+              "versionCentrallyManaged": true
+            },
+            "xunit.runner.visualstudio": {
+              "target": "Package",
+              "version": "[2.8.2, )",
+              "versionCentrallyManaged": true
+            }
+          },
+          "centralPackageVersions": {
+            "coverlet.collector": "6.0.2",
+            "Microsoft.Extensions.Hosting": "8.0.1",
+            "Microsoft.Extensions.Hosting.Abstractions": "8.0.1",
+            "Microsoft.Extensions.Hosting.WindowsServices": "8.0.1",
+            "Microsoft.Extensions.Http": "8.0.1",
+            "Microsoft.Extensions.Logging.Abstractions": "8.0.2",
+            "Microsoft.NET.Test.Sdk": "17.11.1",
+            "System.Security.Cryptography.ProtectedData": "8.0.0",
+            "xunit": "2.9.2",
+            "xunit.runner.visualstudio": "2.8.2"
+          },
+          "imports": [
+            "net461",
+            "net462",
+            "net47",
+            "net471",
+            "net472",
+            "net48",
+            "net481"
+          ],
+          "assetTargetFallback": true,
+          "warn": true,
+          "frameworkReferences": {
+            "Microsoft.NETCore.App": {
+              "privateAssets": "all"
+            },
+            "Microsoft.WindowsDesktop.App.WPF": {
+              "privateAssets": "none"
+            }
+          },
+          "runtimeIdentifierGraphPath": "C:\\Program Files\\dotnet\\sdk\\10.0.103/PortableRuntimeIdentifierGraph.json"
+        }
+      }
+    }
+  }
+}

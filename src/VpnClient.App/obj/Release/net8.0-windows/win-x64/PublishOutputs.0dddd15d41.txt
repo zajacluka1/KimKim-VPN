@@ -1,0 +1,11 @@
+C:\Users\John\works\KimKim-VPN\build\publish\VpnClient.App\VpnClient.App.pdb
+C:\Users\John\works\KimKim-VPN\build\publish\VpnClient.App\D3DCompiler_47_cor3.dll
+C:\Users\John\works\KimKim-VPN\build\publish\VpnClient.App\PenImc_cor3.dll
+C:\Users\John\works\KimKim-VPN\build\publish\VpnClient.App\PresentationNative_cor3.dll
+C:\Users\John\works\KimKim-VPN\build\publish\VpnClient.App\vcruntime140_cor3.dll
+C:\Users\John\works\KimKim-VPN\build\publish\VpnClient.App\wpfgfx_cor3.dll
+C:\Users\John\works\KimKim-VPN\build\publish\VpnClient.App\VpnClient.Core.pdb
+C:\Users\John\works\KimKim-VPN\build\publish\VpnClient.App\VpnClient.Infrastructure.pdb
+C:\Users\John\works\KimKim-VPN\build\publish\VpnClient.App\VpnClient.Vpn.pdb
+C:\Users\John\works\KimKim-VPN\build\publish\VpnClient.App\VpnClient.Ipc.pdb
+C:\Users\John\works\KimKim-VPN\build\publish\VpnClient.App\VpnClient.App.exe

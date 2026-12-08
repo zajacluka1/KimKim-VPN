@@ -1,0 +1,159 @@
+<UserControl x:Class="VpnClient.App.Views.SettingsView"
+             xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:c="clr-namespace:VpnClient.App.Controls"
+             xmlns:loc="clr-namespace:VpnClient.App.Localization">
+    <UserControl.Resources>
+        <!-- Строка настройки: подпись и подсказка слева, контрол справа. -->
+        <Style x:Key="SettingRow" TargetType="{x:Type Grid}">
+            <Setter Property="Margin" Value="0,12,0,0" />
+        </Style>
+        <Style x:Key="SettingText" TargetType="{x:Type StackPanel}">
+            <Setter Property="Margin" Value="0,0,16,0" />
+            <Setter Property="VerticalAlignment" Value="Center" />
+        </Style>
+    </UserControl.Resources>
+
+    <Grid Margin="32,4,32,20">
+        <Grid.ColumnDefinitions>
+            <ColumnDefinition Width="200" />
+            <ColumnDefinition Width="*" />
+        </Grid.ColumnDefinitions>
+
+        <!-- Меню разделов -->
+        <ListBox Style="{StaticResource SectionList}" ItemContainerStyle="{StaticResource SectionItem}" Margin="0,10,16,0"
+                 ItemsSource="{Binding Sections}" SelectedItem="{Binding SelectedSectionItem, Mode=TwoWay}"
+                 ItemTemplate="{StaticResource SectionItemTemplate}" AutomationProperties.Name="{loc:Str Settings}" />
+
+        <Grid Grid.Column="1" Margin="24,0,0,0">
+            <Grid.RowDefinitions>
+                <RowDefinition Height="Auto" />
+                <RowDefinition Height="*" />
+                <RowDefinition Height="Auto" />
+            </Grid.RowDefinitions>
+
+            <TextBlock Text="{Binding SelectedSectionItem.Label}" Style="{StaticResource PageTitle}" FontSize="28" />
+
+            <ScrollViewer Grid.Row="1" Margin="0,22,0,0" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
+                <StackPanel MaxWidth="660" HorizontalAlignment="Left">
+                    <!-- Ошибка загрузки/сохранения -->
+                    <Border Style="{StaticResource BannerDanger}" Margin="0,0,0,4" Visibility="{Binding ErrorMessage, Converter={StaticResource NotNullVisible}}">
+                        <TextBlock Text="{Binding ErrorMessage}" TextWrapping="Wrap" />
+                    </Border>
+
+                    <!-- General -->
+                    <Border Style="{StaticResource Card}" Visibility="{Binding SelectedSection, Converter={StaticResource EnumMatch}, ConverterParameter=General}">
+                        <StackPanel>
+                            <TextBlock Text="{loc:Str SectionGeneral}" Style="{StaticResource CardTitle}" />
+                            <Grid Style="{StaticResource SettingRow}">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="*" />
+                                    <ColumnDefinition Width="Auto" />
+                                </Grid.ColumnDefinitions>
+                                <StackPanel Style="{StaticResource SettingText}">
+                                    <TextBlock Text="{loc:Str Language}" Style="{StaticResource FieldLabel}" />
+                                    <TextBlock Text="{loc:Str LanguageHint}" Style="{StaticResource FieldHint}" Margin="0,2,0,0" />
+                                </StackPanel>
+                                <ListBox Grid.Column="1" Style="{StaticResource Segmented}" ItemContainerStyle="{StaticResource SegmentItem}" VerticalAlignment="Center"
+                                         ItemsSource="{Binding Languages}" SelectedIndex="{Binding SelectedLanguageIndex, Mode=TwoWay}"
+                                         AutomationProperties.Name="{loc:Str Language}" />
+                            </Grid>
+                            <Grid Style="{StaticResource SettingRow}">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="*" />
+                                    <ColumnDefinition Width="Auto" />
+                                </Grid.ColumnDefinitions>
+                                <StackPanel Style="{StaticResource SettingText}">
+                                    <TextBlock Text="{loc:Str StartWithWindows}" Style="{StaticResource FieldLabel}" />
+                                    <TextBlock Text="{loc:Str StartWithWindowsHint}" Style="{StaticResource FieldHint}" Margin="0,2,0,0" />
+                                </StackPanel>
+                                <ToggleButton Grid.Column="1" Style="{StaticResource Switch}" IsChecked="{Binding StartWithWindows, Mode=TwoWay}"
+                                              AutomationProperties.Name="{loc:Str StartWithWindows}" />
+                            </Grid>
+                            <Grid Style="{StaticResource SettingRow}">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="*" />
+                                    <ColumnDefinition Width="Auto" />
+                                </Grid.ColumnDefinitions>
+                                <StackPanel Style="{StaticResource SettingText}">
+                                    <TextBlock Text="{loc:Str MinimizeToTray}" Style="{StaticResource FieldLabel}" />
+                                    <TextBlock Text="{loc:Str MinimizeToTrayHint}" Style="{StaticResource FieldHint}" Margin="0,2,0,0" />
+                                </StackPanel>
+                                <ToggleButton Grid.Column="1" Style="{StaticResource Switch}" IsChecked="{Binding MinimizeToTray, Mode=TwoWay}"
+                                              AutomationProperties.Name="{loc:Str MinimizeToTray}" />
+                            </Grid>
+                        </StackPanel>
+                    </Border>
+
+                    <!-- Connection -->
+                    <Border Style="{StaticResource Card}" Margin="0,14,0,0"
+                            Visibility="{Binding SelectedSection, Converter={StaticResource EnumMatch}, ConverterParameter=Connection}">
+                        <StackPanel>
+                            <TextBlock Text="{loc:Str SectionConnection}" Style="{StaticResource CardTitle}" />
+                            <Grid Style="{StaticResource SettingRow}">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="*" />
+                                    <ColumnDefinition Width="Auto" />
+                                </Grid.ColumnDefinitions>
+                                <TextBlock Text="{loc:Str AutoConnect}" Style="{StaticResource FieldLabel}" VerticalAlignment="Center" Margin="0,0,16,0" TextWrapping="Wrap" />
+                                <ToggleButton Grid.Column="1" Style="{StaticResource Switch}" IsChecked="{Binding AutoConnectOnLaunch, Mode=TwoWay}"
+                                              AutomationProperties.Name="{loc:Str AutoConnect}" />
+                            </Grid>
+                        </StackPanel>
+                    </Border>
+
+                    <!-- Appearance -->
+                    <Border Style="{StaticResource Card}" Margin="0,14,0,0"
+                            Visibility="{Binding SelectedSection, Converter={StaticResource EnumMatch}, ConverterParameter=Appearance}">
+                        <StackPanel>
+                            <TextBlock Text="{loc:Str SectionAppearance}" Style="{StaticResource CardTitle}" />
+                            <Grid Style="{StaticResource SettingRow}">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="*" />
+                                    <ColumnDefinition Width="Auto" />
+                                </Grid.ColumnDefinitions>
+                                <StackPanel Style="{StaticResource SettingText}">
+                                    <TextBlock Text="{loc:Str Theme}" Style="{StaticResource FieldLabel}" />
+                                    <TextBlock Text="{loc:Str ThemeHint}" Style="{StaticResource FieldHint}" Margin="0,2,0,0" />
+                                </StackPanel>
+                                <ListBox Grid.Column="1" Style="{StaticResource Segmented}" ItemContainerStyle="{StaticResource SegmentItem}" VerticalAlignment="Center"
+                                         ItemsSource="{Binding ThemeNames}" SelectedIndex="{Binding SelectedThemeIndex, Mode=TwoWay}"
+                                         AutomationProperties.Name="{loc:Str Theme}" />
+                            </Grid>
+                        </StackPanel>
+                    </Border>
+
+                    <!-- About -->
+                    <Border Style="{StaticResource Card}" Visibility="{Binding SelectedSection, Converter={StaticResource EnumMatch}, ConverterParameter=About}">
+                        <StackPanel>
+                            <TextBlock Text="KimKim VPN" Style="{StaticResource CardTitle}" FontSize="19" />
+                            <Grid Style="{StaticResource SettingRow}">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="*" />
+                                    <ColumnDefinition Width="Auto" />
+                                </Grid.ColumnDefinitions>
+                                <TextBlock Text="{loc:Str Version}" Style="{StaticResource FieldLabel}" VerticalAlignment="Center" Margin="0,0,16,0" />
+                                <TextBlock Grid.Column="1" Text="{Binding ProductVersion}" FontSize="14.5" FontWeight="SemiBold" VerticalAlignment="Center" />
+                            </Grid>
+                        </StackPanel>
+                    </Border>
+                </StackPanel>
+            </ScrollViewer>
+
+            <!-- Панель действий -->
+            <Border Grid.Row="2" BorderBrush="{StaticResource Divider}" BorderThickness="0,1,0,0" Padding="0,16,0,0" Margin="0,16,0,0">
+                <Grid>
+                    <StackPanel Orientation="Horizontal" VerticalAlignment="Center" Visibility="{Binding IsDirty, Converter={StaticResource BoolVisible}}">
+                        <Ellipse Width="8" Height="8" Fill="{StaticResource Accent}" VerticalAlignment="Center" />
+                        <TextBlock Text="{loc:Str UnsavedChanges}" FontSize="13" FontWeight="SemiBold" Foreground="{StaticResource Accent}"
+                                   VerticalAlignment="Center" Margin="8,0,0,0" />
+                    </StackPanel>
+                    <StackPanel Orientation="Horizontal" HorizontalAlignment="Right">
+                        <c:AppButton Style="{StaticResource CardButton}" Content="{loc:Str RestoreDefaults}" Command="{Binding RestoreDefaultsCommand}" Margin="0,0,10,0" />
+                        <c:AppButton Style="{StaticResource PrimaryButton}" MinWidth="160" Content="{loc:Str ApplyChanges}" Command="{Binding ApplyCommand}" />
+                    </StackPanel>
+                </Grid>
+            </Border>
+        </Grid>
+    </Grid>
+</UserControl>

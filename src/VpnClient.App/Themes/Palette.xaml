@@ -1,0 +1,89 @@
+<ResourceDictionary xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+                    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+                    xmlns:local="clr-namespace:VpnClient.App.Theming">
+
+    <!--
+      Живая палитра. Каждая кисть привязана к индексатору ThemePalette, поэтому (1) не может
+      быть заморожена при запечатывании шаблонов и (2) перекрашивается на месте при смене
+      темы (ThemeManager.Apply) — без пересборки визуального дерева. Значения — в Dark.xaml / Light.xaml.
+    -->
+    <local:ThemePalette x:Key="Palette" />
+
+    <FontFamily x:Key="FontBody">Segoe UI Variable Text, Segoe UI</FontFamily>
+    <FontFamily x:Key="FontDisplay">Segoe UI Variable Display, Segoe UI</FontFamily>
+
+    <SolidColorBrush x:Key="WindowBackground" Color="{Binding [WindowBackground], Source={StaticResource Palette}}" />
+    <SolidColorBrush x:Key="AuroraViolet" Color="{Binding [AuroraViolet], Source={StaticResource Palette}}" />
+    <SolidColorBrush x:Key="AuroraCyan" Color="{Binding [AuroraCyan], Source={StaticResource Palette}}" />
+    <SolidColorBrush x:Key="AuroraBlue" Color="{Binding [AuroraBlue], Source={StaticResource Palette}}" />
+    <SolidColorBrush x:Key="RailBackground" Color="{Binding [RailBackground], Source={StaticResource Palette}}" />
+
+    <SolidColorBrush x:Key="CardBackground" Color="{Binding [CardBackground], Source={StaticResource Palette}}" />
+    <SolidColorBrush x:Key="CardBackgroundHover" Color="{Binding [CardBackgroundHover], Source={StaticResource Palette}}" />
+    <SolidColorBrush x:Key="CardBackgroundSelected" Color="{Binding [CardBackgroundSelected], Source={StaticResource Palette}}" />
+    <SolidColorBrush x:Key="CardBorder" Color="{Binding [CardBorder], Source={StaticResource Palette}}" />
+    <SolidColorBrush x:Key="CardBorderHover" Color="{Binding [CardBorderHover], Source={StaticResource Palette}}" />
+    <SolidColorBrush x:Key="CardBorderSelected" Color="{Binding [CardBorderSelected], Source={StaticResource Palette}}" />
+    <SolidColorBrush x:Key="Divider" Color="{Binding [Divider], Source={StaticResource Palette}}" />
+
+    <SolidColorBrush x:Key="TextPrimary" Color="{Binding [TextPrimary], Source={StaticResource Palette}}" />
+    <SolidColorBrush x:Key="TextSecondary" Color="{Binding [TextSecondary], Source={StaticResource Palette}}" />
+    <SolidColorBrush x:Key="TextTertiary" Color="{Binding [TextTertiary], Source={StaticResource Palette}}" />
+    <SolidColorBrush x:Key="TextOnAccent" Color="{Binding [TextOnAccent], Source={StaticResource Palette}}" />
+    <SolidColorBrush x:Key="TextOnWarning" Color="{Binding [TextOnWarning], Source={StaticResource Palette}}" />
+    <SolidColorBrush x:Key="TextOnSuccess" Color="{Binding [TextOnSuccess], Source={StaticResource Palette}}" />
+
+    <SolidColorBrush x:Key="Accent" Color="{Binding [Accent], Source={StaticResource Palette}}" />
+    <SolidColorBrush x:Key="AccentHover" Color="{Binding [AccentHover], Source={StaticResource Palette}}" />
+    <SolidColorBrush x:Key="AccentPressed" Color="{Binding [AccentPressed], Source={StaticResource Palette}}" />
+    <SolidColorBrush x:Key="AccentSoft" Color="{Binding [AccentSoft], Source={StaticResource Palette}}" />
+    <SolidColorBrush x:Key="AccentViolet" Color="{Binding [AccentViolet], Source={StaticResource Palette}}" />
+    <SolidColorBrush x:Key="RingIdleStart" Color="{Binding [RingIdleStart], Source={StaticResource Palette}}" />
+    <SolidColorBrush x:Key="FaceRim" Color="{Binding [FaceRim], Source={StaticResource Palette}}" />
+    <SolidColorBrush x:Key="PowerGlyph" Color="{Binding [PowerGlyph], Source={StaticResource Palette}}" />
+
+    <SolidColorBrush x:Key="StatusDanger" Color="{Binding [StatusDanger], Source={StaticResource Palette}}" />
+    <SolidColorBrush x:Key="StatusDangerSoft" Color="{Binding [StatusDangerSoft], Source={StaticResource Palette}}" />
+    <SolidColorBrush x:Key="StatusWarning" Color="{Binding [StatusWarning], Source={StaticResource Palette}}" />
+    <SolidColorBrush x:Key="StatusWarningSoft" Color="{Binding [StatusWarningSoft], Source={StaticResource Palette}}" />
+    <SolidColorBrush x:Key="StatusSuccess" Color="{Binding [StatusSuccess], Source={StaticResource Palette}}" />
+    <SolidColorBrush x:Key="StatusSuccessSoft" Color="{Binding [StatusSuccessSoft], Source={StaticResource Palette}}" />
+    <SolidColorBrush x:Key="StatusNeutral" Color="{Binding [StatusNeutral], Source={StaticResource Palette}}" />
+    <SolidColorBrush x:Key="StatusNeutralSoft" Color="{Binding [StatusNeutralSoft], Source={StaticResource Palette}}" />
+
+    <SolidColorBrush x:Key="ToggleOff" Color="{Binding [ToggleOff], Source={StaticResource Palette}}" />
+    <SolidColorBrush x:Key="ToggleKnob" Color="{Binding [ToggleKnob], Source={StaticResource Palette}}" />
+    <SolidColorBrush x:Key="InputBackground" Color="{Binding [InputBackground], Source={StaticResource Palette}}" />
+    <SolidColorBrush x:Key="InputBorder" Color="{Binding [InputBorder], Source={StaticResource Palette}}" />
+    <SolidColorBrush x:Key="PlaceholderText" Color="{Binding [PlaceholderText], Source={StaticResource Palette}}" />
+    <SolidColorBrush x:Key="ScrollThumb" Color="{Binding [ScrollThumb], Source={StaticResource Palette}}" />
+    <SolidColorBrush x:Key="ScrollThumbHover" Color="{Binding [ScrollThumbHover], Source={StaticResource Palette}}" />
+
+    <SolidColorBrush x:Key="CaptionHover" Color="{Binding [CaptionHover], Source={StaticResource Palette}}" />
+    <SolidColorBrush x:Key="CaptionPress" Color="{Binding [CaptionPress], Source={StaticResource Palette}}" />
+    <SolidColorBrush x:Key="CaptionCloseHover" Color="{Binding [CaptionCloseHover], Source={StaticResource Palette}}" />
+    <SolidColorBrush x:Key="PopupBackground" Color="{Binding [PopupBackground], Source={StaticResource Palette}}" />
+    <SolidColorBrush x:Key="BarsMuted" Color="{Binding [BarsMuted], Source={StaticResource Palette}}" />
+
+    <!-- Составные кисти: стопы привязаны к той же палитре. -->
+    <LinearGradientBrush x:Key="IdleRingBrush" StartPoint="0.12,1" EndPoint="0.88,0">
+        <GradientStop Offset="0" Color="{Binding [RingIdleStart], Source={StaticResource Palette}}" />
+        <GradientStop Offset="1" Color="{Binding [AccentViolet], Source={StaticResource Palette}}" />
+    </LinearGradientBrush>
+
+    <RadialGradientBrush x:Key="FaceBrush" Center="0.5,0.4" GradientOrigin="0.5,0.4" RadiusX="0.62" RadiusY="0.62">
+        <GradientStop Offset="0" Color="{Binding [FaceCenter], Source={StaticResource Palette}}" />
+        <GradientStop Offset="1" Color="{Binding [FaceEdge], Source={StaticResource Palette}}" />
+    </RadialGradientBrush>
+
+    <RadialGradientBrush x:Key="ActiveFaceBrush" Center="0.5,0.4" GradientOrigin="0.5,0.4" RadiusX="0.62" RadiusY="0.62">
+        <GradientStop Offset="0" Color="{Binding [FaceActiveStart], Source={StaticResource Palette}}" />
+        <GradientStop Offset="1" Color="{Binding [FaceActiveEnd], Source={StaticResource Palette}}" />
+    </RadialGradientBrush>
+
+    <LinearGradientBrush x:Key="LogoBrush" StartPoint="0.1,0" EndPoint="0.7,1">
+        <GradientStop Offset="0" Color="{Binding [LogoStart], Source={StaticResource Palette}}" />
+        <GradientStop Offset="1" Color="{Binding [LogoEnd], Source={StaticResource Palette}}" />
+    </LinearGradientBrush>
+
+</ResourceDictionary>

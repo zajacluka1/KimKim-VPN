@@ -1,0 +1,268 @@
+using System.Text.Json;
+using Microsoft.Extensions.Logging.Abstractions;
+using VpnClient.Core;
+using VpnClient.Core.Errors;
+using VpnClient.Core.Interfaces;
+using VpnClient.Core.Models;
+using VpnClient.Core.Services;
+using VpnClient.Ipc;
+using VpnClient.Vpn.Connection;
+using VpnClient.Vpn.Engines;
+using VpnClient.Vpn.Monitoring;
+
+namespace VpnClient.Vpn.Tests;
+
+/// <summary>
+/// IPC-транспорт и клиент-менеджер: реальные named pipes в одном процессе
+/// (серверная сторона с полноценным VpnConnectionManager на фейковом движке).
+/// </summary>
+public class IpcRoundtripTests : IAsyncDisposable
+{
+    private readonly string _pipeName = "kimkim-test-" + Guid.NewGuid().ToString("N");
+    private readonly CancellationTokenSource _serverCts = new();
+
+    [Fact]
+    public async Task Protocol_roundtrips_envelope_through_stream()
+    {
+        using var stream = new MemoryStream();
+        var envelope = IpcEnvelope.Request("id-1", "state", new { ping = "pong" });
+
+        await IpcProtocol.WriteAsync(stream, envelope, CancellationToken.None);
+        stream.Position = 0;
+        var read = await IpcProtocol.ReadAsync(stream, CancellationToken.None);
+
+        Assert.NotNull(read);
+        Assert.Equal("req", read!.Type);
+        Assert.Equal("id-1", read.Id);
+        Assert.Equal("state", read.Command);
+        Assert.Equal("pong", read.Payload!.Value.GetProperty("ping").GetString());
+    }
+
+    [Fact]
+    public async Task Full_flow_connect_state_statistics_events_over_named_pipe()
+    {
+        var engine = new FakeEngineController();
+        engine.OnStart = _ => Task.Run(() => engine.Running = true);
+        var resolver = new MapResolver();
+        resolver.Map["ref-1"] = MakeConfiguration();
+        var state = new VpnStateMachine();
+        VpnConnectionManager? managerRef = null;
+        var monitor = new VpnConnectionMonitor(
+            engine,
+            () => managerRef?.ActiveSettings,
+            new FakeClashApiClient { Alive = true, DownloadTotal = 111, UploadTotal = 222 },
+            new FakeTunnelProber { InternetOk = true },
+            TimeSpan.FromSeconds(30), // цикл не нужен: снимок придёт через CheckOnce вручную
+            NullLogger<VpnConnectionMonitor>.Instance);
+        var manager = new VpnConnectionManager(
+            engine,
+            resolver,
+            state,
+            () => new SingBoxRunSettings(SingBoxRunMode.Proxy, 1, 2, "s"),
+            monitor);
+        managerRef = manager;
+
+        var server = new VpnServiceIpcServer(_pipeName, new ServiceSideHandler(manager), NullLogger<VpnServiceIpcServer>.Instance);
+
+        // Связка как в VpnEngineHostedService: события менеджера/монитора → GUI.
+        state.StateChanged += async (_, newState) =>
+            await server.PublishEventAsync(IpcEvents.State, newState.ToString(), CancellationToken.None);
+        monitor.Snapshot += async (_, snapshot) =>
+            await server.PublishEventAsync(IpcEvents.Snapshot, snapshot, CancellationToken.None);
+
+        var serverTask = Task.Run(() => server.RunAsync(_serverCts.Token));
+
+        await using var client = new VpnServiceIpcClient(_pipeName);
+        await client.ConnectAsync(TimeSpan.FromSeconds(5));
+
+        var guiState = new VpnStateMachine();
+        var remote = new RemoteVpnConnectionManager(client, guiState, resolver);
+        var serverRef = MakeServer("ref-1");
+
+        // Событие состояния: подписка ДО connect.
+        var stateEvents = new List<VpnConnectionState>();
+        remote.StateChanged += (_, s) => stateEvents.Add(s);
+
+        await remote.ConnectAsync(serverRef);
+        await UntilAsync(() => guiState.Current == VpnConnectionState.Connected);
+
+        // Snapshot-событие монитора службы → GUI, пока подключение активно.
+        var snapshots = new List<MonitorSnapshot>();
+        remote.SnapshotReceived += (_, s) => snapshots.Add(s);
+        await monitor.CheckOnceAsync(CancellationToken.None);
+        await UntilAsync(() => snapshots.Count > 0);
+        Assert.Equal(VpnLinkState.Healthy, snapshots[0].State);
+        Assert.Equal(222, snapshots[0].BytesUploaded);
+
+        // Статистика через remote-менеджер (из снимка службы).
+        var statistics = await remote.GetConnectionStatisticsAsync();
+        Assert.NotNull(statistics);
+        Assert.Equal(222, statistics!.BytesSent);
+
+        // Служба сама шлёт события при смене состояния GUI-стороны.
+        await remote.DisconnectAsync();
+        await UntilAsync(() => guiState.Current == VpnConnectionState.Disconnected);
+
+        // state-команда напрямую.
+        var stateResponse = await client.SendAsync(IpcCommands.State, null, TimeSpan.FromSeconds(5));
+        Assert.True(stateResponse.Ok);
+        Assert.Equal("Disconnected", stateResponse.Payload?.GetString());
+
+        _serverCts.Cancel();
+        await server.DisposeAsync();
+        await serverTask.IgnoreCancellation();
+        remote.Dispose();
+    }
+
+    [Fact]
+    public async Task Peer_validator_rejects_foreign_processes()
+    {
+        // Валидатор ждёт процессы из несуществующего каталога — наш клиент будет отброшен.
+        var server = new VpnServiceIpcServer(
+            _pipeName,
+            new InlineHandler(_ => Task.FromResult<object?>(null)),
+            NullLogger<VpnServiceIpcServer>.Instance,
+            new ProcessImagePeerValidator(Path.Combine(Path.GetTempPath(), "kimkim-foreign-" + Guid.NewGuid().ToString("N"))));
+        using var cts = new CancellationTokenSource();
+        var serverTask = Task.Run(() => server.RunAsync(cts.Token));
+
+        await using var client = new VpnServiceIpcClient(_pipeName);
+        await client.ConnectAsync(TimeSpan.FromSeconds(5)); // pipe принимает соединение…
+
+        // …но сервер рвёт его без ответа.
+        await Assert.ThrowsAnyAsync<Exception>(() => client.SendAsync(IpcCommands.State, null, TimeSpan.FromSeconds(5)));
+
+        cts.Cancel();
+        await server.DisposeAsync();
+        await serverTask.IgnoreCancellation();
+    }
+
+    [Fact]
+    public async Task Error_response_maps_back_to_vpn_exception_with_code()
+    {
+        var handler = new InlineHandler(command => command switch
+        {
+            IpcCommands.Connect => throw new VpnException(new VpnError(
+                VpnErrorCode.AuthenticationFailed, "Доступ запрещён", "scripted auth failure", isRetryable: false)),
+            _ => Task.FromResult<object?>(null),
+        });
+        var server = new VpnServiceIpcServer(_pipeName, handler, NullLogger<VpnServiceIpcServer>.Instance);
+        using var cts = new CancellationTokenSource();
+        var serverTask = Task.Run(() => server.RunAsync(cts.Token));
+
+        await using var client = new VpnServiceIpcClient(_pipeName);
+        await client.ConnectAsync(TimeSpan.FromSeconds(5));
+
+        var response = await client.SendAsync(IpcCommands.Connect, null, TimeSpan.FromSeconds(5));
+        Assert.False(response.Ok);
+        Assert.Equal(nameof(VpnErrorCode.AuthenticationFailed), response.ErrorCode);
+
+        var resolver = new MapResolver();
+        resolver.Map["ref-any"] = MakeConfiguration();
+        var remote = new RemoteVpnConnectionManager(client, new VpnStateMachine(), resolver);
+        var ex = await Assert.ThrowsAsync<VpnException>(
+            () => remote.ConnectAsync(MakeServer("ref-any")));
+        Assert.Equal(VpnErrorCode.AuthenticationFailed, ex.Error.Code);
+        Assert.Equal("Доступ запрещён", ex.Error.UserMessage);
+
+        cts.Cancel();
+        await server.DisposeAsync();
+        await serverTask.IgnoreCancellation();
+        remote.Dispose();
+    }
+
+    private static VpnServer MakeServer(string reference) => new()
+    {
+        Id = "srv-1",
+        CountryCode = "de",
+        DisplayName = "test",
+        Host = "h.example.com",
+        Port = 443,
+        ConfigurationReference = reference,
+    };
+
+    private static VpnServerConfiguration MakeConfiguration() => new()
+    {
+        Protocol = VpnProtocolKind.Trojan,
+        Transport = VpnTransportKind.Tcp,
+        Security = VpnSecurityKind.Tls,
+        Host = "h.example.com",
+        Port = 443,
+        Password = "pw",
+    };
+
+    private static async Task UntilAsync(Func<bool> condition, TimeSpan? timeout = null)
+    {
+        var deadline = DateTime.UtcNow + (timeout ?? TimeSpan.FromSeconds(5));
+        while (DateTime.UtcNow < deadline)
+        {
+            if (condition())
+            {
+                return;
+            }
+
+            await Task.Delay(25);
+        }
+
+        Assert.Fail("Condition was not met within timeout");
+    }
+
+    public ValueTask DisposeAsync()
+    {
+        _serverCts.Cancel();
+        _serverCts.Dispose();
+        return ValueTask.CompletedTask;
+    }
+}
+
+/// <summary>Серверный обработчик как в реальной службе, но с прямым резолвером.</summary>
+file sealed class ServiceSideHandler(VpnClient.Vpn.Connection.VpnConnectionManager manager) : IIpcRequestHandler
+{
+    public async Task<object?> HandleAsync(string command, JsonElement? payload, CancellationToken cancellationToken)
+    {
+        switch (command)
+        {
+            case IpcCommands.Connect:
+            {
+                var request = payload!.Value.Deserialize<ConnectRequestDto>()!;
+                await manager.ConnectAsync(request.Server, cancellationToken);
+                return null;
+            }
+
+            case IpcCommands.Disconnect:
+                await manager.DisconnectAsync(cancellationToken);
+                return null;
+
+            case IpcCommands.State:
+                return manager.State.Current.ToString();
+
+            case IpcCommands.Statistics:
+                var statistics = await manager.GetConnectionStatisticsAsync(cancellationToken);
+                return statistics is null ? null : new StatisticsDto(statistics.BytesSent, statistics.BytesReceived, statistics.ConnectedAt);
+
+            default:
+                throw new ArgumentException($"Unknown command: {command}");
+        }
+    }
+}
+
+internal static class TaskExtensions
+{
+    public static async Task IgnoreCancellation(this Task task)
+    {
+        try
+        {
+            await task;
+        }
+        catch (OperationCanceledException)
+        {
+        }
+    }
+}
+
+/// <summary>Обработчик с лямбдой для простых сценариев.</summary>
+file sealed class InlineHandler(Func<string, Task<object?>> handle) : IIpcRequestHandler
+{
+    public Task<object?> HandleAsync(string command, JsonElement? payload, CancellationToken cancellationToken)
+        => handle(command);
+}

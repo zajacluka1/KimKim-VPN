@@ -1,0 +1,145 @@
+<UserControl x:Class="VpnClient.App.Views.ServersView"
+             xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:c="clr-namespace:VpnClient.App.Controls"
+             xmlns:loc="clr-namespace:VpnClient.App.Localization"
+             xmlns:views="clr-namespace:VpnClient.App.Views">
+    <UserControl.Resources>
+        <Style x:Key="DetailConnectButton" TargetType="{x:Type c:AppButton}" BasedOn="{StaticResource PrimaryButton}">
+            <Style.Triggers>
+                <DataTrigger Binding="{Binding IsConnectedToSelected}" Value="True">
+                    <Setter Property="Content" Value="{loc:Str Connected}" />
+                </DataTrigger>
+            </Style.Triggers>
+        </Style>
+    </UserControl.Resources>
+
+    <Grid Margin="32,4,32,24">
+        <Grid.RowDefinitions>
+            <RowDefinition Height="Auto" />
+            <RowDefinition Height="Auto" />
+            <RowDefinition Height="*" />
+        </Grid.RowDefinitions>
+
+        <!-- Заголовок -->
+        <StackPanel>
+            <TextBlock Text="{loc:Str NavServers}" Style="{StaticResource PageTitle}" />
+            <TextBlock Text="{Binding Owner.ServersPageSubtitle}" Style="{StaticResource PageSubtitle}" Margin="0,4,0,0" />
+        </StackPanel>
+
+        <!-- Панель: страна, поиск, сортировка (§8.3) -->
+        <Grid Grid.Row="1" Margin="0,20,0,14">
+            <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="Auto" />
+                <ColumnDefinition Width="*" />
+                <ColumnDefinition Width="Auto" />
+            </Grid.ColumnDefinitions>
+            <c:CardComboBox x:Name="CountryPicker" Style="{StaticResource PickerComboBox}" ItemContainerStyle="{StaticResource PickerItem}" Width="250" VerticalAlignment="Center"
+                            ItemsSource="{Binding Owner.Countries}" SelectedItem="{Binding Owner.SelectedCountry, Mode=TwoWay}"
+                            SelectionTemplate="{StaticResource CountryChipTemplate}" ItemTemplate="{StaticResource CountryRowTemplate}"
+                            Tag="{Binding Owner.LocationPlaceholder}" AutomationProperties.Name="{loc:Str Country}" />
+            <TextBox Grid.Column="1" Style="{StaticResource SearchBox}" Margin="10,0" Text="{Binding SearchText, UpdateSourceTrigger=PropertyChanged}"
+                     Tag="{loc:Str SearchServer}" AutomationProperties.Name="{loc:Str SearchServer}" />
+            <ListBox Grid.Column="2" Style="{StaticResource Segmented}" ItemContainerStyle="{StaticResource SegmentItem}" VerticalAlignment="Center"
+                     ItemsSource="{Binding Owner.SortOptions}" SelectedItem="{Binding Owner.SelectedSort, Mode=TwoWay}" DisplayMemberPath="Title"
+                     AutomationProperties.Name="{loc:Str SortByFastest}" />
+        </Grid>
+
+        <!-- Список + панель деталей -->
+        <Grid Grid.Row="2">
+            <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="*" />
+                <ColumnDefinition Width="300" />
+            </Grid.ColumnDefinitions>
+
+            <Grid>
+                <ListBox Style="{StaticResource CardListBox}" ItemContainerStyle="{StaticResource ServerRow}"
+                         ItemsSource="{Binding Servers}" SelectedItem="{Binding SelectedServer, Mode=TwoWay}"
+                         ItemTemplate="{StaticResource ServerListRowTemplate}" AutomationProperties.Name="{loc:Str NavServers}" />
+
+                <!-- Пустое состояние каталога: проверяем / в стране нет серверов / список не загрузился -->
+                <StackPanel VerticalAlignment="Center" HorizontalAlignment="Center" MaxWidth="420">
+                    <StackPanel.Style>
+                        <Style TargetType="{x:Type StackPanel}">
+                            <Setter Property="Visibility" Value="Collapsed" />
+                            <Style.Triggers>
+                                <DataTrigger Binding="{Binding Owner.Servers.Count}" Value="0">
+                                    <Setter Property="Visibility" Value="Visible" />
+                                </DataTrigger>
+                            </Style.Triggers>
+                        </Style>
+                    </StackPanel.Style>
+                    <views:CatalogStatusView DataContext="{Binding Owner}" />
+                    <TextBlock Text="{Binding Owner.NoticeText}" FontSize="13" Foreground="{StaticResource TextSecondary}" TextWrapping="Wrap"
+                               Margin="0,10,0,0" Visibility="{Binding Owner.NoticeText, Converter={StaticResource NotNullVisible}}" />
+                </StackPanel>
+
+                <!-- Пустое состояние: поиск не дал результатов -->
+                <TextBlock Text="{loc:Str NoMatches}" FontSize="14" Foreground="{StaticResource TextSecondary}" TextAlignment="Center"
+                           VerticalAlignment="Center" HorizontalAlignment="Center" Visibility="{Binding ShowNoMatches, Converter={StaticResource BoolVisible}}" />
+            </Grid>
+
+            <Border Grid.Column="1" Style="{StaticResource Card}" Margin="16,0,0,0" Padding="18">
+                <Grid>
+                    <!-- Ничего не выбрано -->
+                    <StackPanel VerticalAlignment="Center">
+                        <StackPanel.Style>
+                            <Style TargetType="{x:Type StackPanel}">
+                                <Setter Property="Visibility" Value="Collapsed" />
+                                <Style.Triggers>
+                                    <DataTrigger Binding="{Binding SelectedServer}" Value="{x:Null}">
+                                        <Setter Property="Visibility" Value="Visible" />
+                                    </DataTrigger>
+                                </Style.Triggers>
+                            </Style>
+                        </StackPanel.Style>
+                        <Path Style="{StaticResource IconStroke}" Data="{StaticResource IconServer}" Width="36" Height="36" StrokeThickness="1.2"
+                              Stroke="{StaticResource TextTertiary}" HorizontalAlignment="Center" />
+                        <TextBlock Text="{loc:Str SelectServerHint}" FontSize="14" Foreground="{StaticResource TextSecondary}" TextWrapping="Wrap"
+                                   TextAlignment="Center" Margin="0,14,0,0" />
+                    </StackPanel>
+
+                    <!-- Детали выбранного сервера -->
+                    <StackPanel Visibility="{Binding SelectedServer, Converter={StaticResource NotNullVisible}}">
+                        <StackPanel Orientation="Horizontal">
+                            <ContentControl Style="{StaticResource FlagCircle}" Width="22" Height="22" VerticalAlignment="Center" Content="{Binding Owner.SelectedCountry}" />
+                            <TextBlock Text="{Binding Owner.SelectedCountry.DisplayName}" FontSize="13.5" Foreground="{StaticResource TextSecondary}"
+                                       VerticalAlignment="Center" Margin="8,0,0,0" />
+                        </StackPanel>
+                        <TextBlock Text="{Binding SelectedServer.DisplayName}" FontSize="19" FontWeight="SemiBold" TextWrapping="Wrap" Margin="0,10,0,0" />
+
+                        <!-- Задержка (§7.5: «—», если не измерена) -->
+                        <Grid Width="132" Height="132" Margin="0,18,0,0" HorizontalAlignment="Left">
+                            <c:Ring DataContext="{Binding SelectedServer}" Style="{StaticResource LatencyRing}" Progress="{Binding LatencyQuality}" Thickness="9" />
+                            <StackPanel VerticalAlignment="Center" HorizontalAlignment="Center">
+                                <TextBlock Text="{Binding SelectedServer.LatencyText}" FontSize="23" FontWeight="Bold" TextAlignment="Center" />
+                                <TextBlock Text="{loc:Str Latency}" Style="{StaticResource Caption}" TextAlignment="Center" Margin="0,2,0,0" />
+                            </StackPanel>
+                        </Grid>
+
+                        <Grid Margin="0,16,0,0">
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="Auto" />
+                                <ColumnDefinition Width="*" />
+                            </Grid.ColumnDefinitions>
+                            <Grid.RowDefinitions>
+                                <RowDefinition Height="Auto" />
+                                <RowDefinition Height="Auto" />
+                            </Grid.RowDefinitions>
+                            <TextBlock Text="{loc:Str Latency}" Style="{StaticResource FieldHint}" Margin="0,0,16,6" />
+                            <TextBlock Grid.Column="1" Text="{Binding SelectedServer.LatencyQualityText}" FontSize="13.5" FontWeight="SemiBold" Margin="0,0,0,6" />
+                            <TextBlock Grid.Row="1" Text="{loc:Str LastChecked}" Style="{StaticResource FieldHint}" Margin="0,0,16,0" />
+                            <TextBlock Grid.Row="1" Grid.Column="1" Text="{Binding SelectedServer.LastCheckText}" FontSize="13.5" FontWeight="SemiBold" />
+                        </Grid>
+
+                        <c:AppButton Style="{StaticResource DetailConnectButton}" HorizontalAlignment="Stretch" Margin="0,18,0,0"
+                                     Content="{loc:Str Connect}" Command="{Binding ConnectSelectedCommand}" CommandParameter="{Binding SelectedServer}"
+                                     ToolTipService.ShowOnDisabled="True" />
+                        <TextBlock Text="{loc:Str DisconnectFirst}" FontSize="12.5" Foreground="{StaticResource TextSecondary}" TextWrapping="Wrap"
+                                   Margin="0,10,0,0" Visibility="{Binding NeedsDisconnectFirst, Converter={StaticResource BoolVisible}}" />
+                    </StackPanel>
+                </Grid>
+            </Border>
+        </Grid>
+    </Grid>
+</UserControl>

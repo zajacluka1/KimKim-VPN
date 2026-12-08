@@ -1,0 +1,6 @@
+C:\Users\John\works\KimKim-VPN\build\publish\VpnClient.Service\VpnClient.Service.pdb
+C:\Users\John\works\KimKim-VPN\build\publish\VpnClient.Service\VpnClient.Core.pdb
+C:\Users\John\works\KimKim-VPN\build\publish\VpnClient.Service\VpnClient.Infrastructure.pdb
+C:\Users\John\works\KimKim-VPN\build\publish\VpnClient.Service\VpnClient.Ipc.pdb
+C:\Users\John\works\KimKim-VPN\build\publish\VpnClient.Service\VpnClient.Vpn.pdb
+C:\Users\John\works\KimKim-VPN\build\publish\VpnClient.Service\VpnClient.Service.exe

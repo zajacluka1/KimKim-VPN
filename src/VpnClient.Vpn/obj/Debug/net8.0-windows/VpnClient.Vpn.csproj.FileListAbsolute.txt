@@ -1,0 +1,17 @@
+C:\Users\John\works\KimKim-VPN\src\VpnClient.Vpn\bin\Debug\net8.0-windows\VpnClient.Vpn.deps.json
+C:\Users\John\works\KimKim-VPN\src\VpnClient.Vpn\bin\Debug\net8.0-windows\VpnClient.Vpn.dll
+C:\Users\John\works\KimKim-VPN\src\VpnClient.Vpn\bin\Debug\net8.0-windows\VpnClient.Vpn.pdb
+C:\Users\John\works\KimKim-VPN\src\VpnClient.Vpn\bin\Debug\net8.0-windows\VpnClient.Core.dll
+C:\Users\John\works\KimKim-VPN\src\VpnClient.Vpn\bin\Debug\net8.0-windows\VpnClient.Core.pdb
+C:\Users\John\works\KimKim-VPN\src\VpnClient.Vpn\obj\Debug\net8.0-windows\VpnClient.Vpn.csproj.AssemblyReference.cache
+C:\Users\John\works\KimKim-VPN\src\VpnClient.Vpn\obj\Debug\net8.0-windows\VpnClient.Vpn.GeneratedMSBuildEditorConfig.editorconfig
+C:\Users\John\works\KimKim-VPN\src\VpnClient.Vpn\obj\Debug\net8.0-windows\VpnClient.Vpn.AssemblyInfoInputs.cache
+C:\Users\John\works\KimKim-VPN\src\VpnClient.Vpn\obj\Debug\net8.0-windows\VpnClient.Vpn.AssemblyInfo.cs
+C:\Users\John\works\KimKim-VPN\src\VpnClient.Vpn\obj\Debug\net8.0-windows\VpnClient.Vpn.csproj.CoreCompileInputs.cache
+C:\Users\John\works\KimKim-VPN\src\VpnClient.Vpn\obj\Debug\net8.0-windows\VpnClien.F17791B5.Up2Date
+C:\Users\John\works\KimKim-VPN\src\VpnClient.Vpn\obj\Debug\net8.0-windows\VpnClient.Vpn.dll
+C:\Users\John\works\KimKim-VPN\src\VpnClient.Vpn\obj\Debug\net8.0-windows\refint\VpnClient.Vpn.dll
+C:\Users\John\works\KimKim-VPN\src\VpnClient.Vpn\obj\Debug\net8.0-windows\VpnClient.Vpn.pdb
+C:\Users\John\works\KimKim-VPN\src\VpnClient.Vpn\obj\Debug\net8.0-windows\ref\VpnClient.Vpn.dll
+C:\Users\John\works\KimKim-VPN\src\VpnClient.Vpn\bin\Debug\net8.0-windows\VpnClient.Ipc.dll
+C:\Users\John\works\KimKim-VPN\src\VpnClient.Vpn\bin\Debug\net8.0-windows\VpnClient.Ipc.pdb

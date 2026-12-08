@@ -1,0 +1,123 @@
+using Microsoft.Extensions.Hosting;
+using Microsoft.Extensions.Logging;
+using VpnClient.Core.Interfaces;
+using VpnClient.Core.Models;
+using VpnClient.Core.Services;
+using VpnClient.Ipc;
+using VpnClient.Service;
+using VpnClient.Vpn.Connection;
+using VpnClient.Vpn.Engines;
+using VpnClient.Vpn.Monitoring;
+
+namespace VpnClient.Service;
+
+/// <summary>
+/// Хост службы: собирает движок/менеджер/монитор/реконнект и выставляет их
+/// через IPC. Запускается Windows-службой (SYSTEM) из манифеста MSIX
+/// (desktop6:Service) либо вручную для отладки.
+/// </summary>
+public sealed class VpnEngineHostedService : BackgroundService
+{
+    private readonly ILoggerFactory _loggerFactory;
+    private readonly ILogger<VpnEngineHostedService> _logger;
+
+    public VpnEngineHostedService(ILoggerFactory loggerFactory, ILogger<VpnEngineHostedService> logger)
+    {
+        _loggerFactory = loggerFactory;
+        _logger = logger;
+    }
+
+    protected override async Task ExecuteAsync(CancellationToken stoppingToken)
+    {
+        var engineDirectory = AppContext.BaseDirectory;
+        var dataDirectory = Path.Combine(
+            Environment.GetFolderPath(Environment.SpecialFolder.CommonApplicationData),
+            "KimKimVPN");
+        VpnClient.Infrastructure.Storage.WindowsDirectorySecurity.RestrictToSystemAndAdministrators(dataDirectory);
+        var runtimeDirectory = Path.Combine(dataDirectory, "runtime");
+        VpnClient.Infrastructure.Storage.WindowsDirectorySecurity.RestrictToSystemAndAdministrators(runtimeDirectory);
+
+        var generator = new SingBoxConfigGenerator();
+        var resolver = new PushedConfigurationResolver();
+        var state = new VpnStateMachine();
+        VpnConnectionManager? managerRef = null;
+
+        // Рабочий режим — системный TUN; KIMKIM_VPN_MODE=proxy оставлен для отладки службы.
+        var runMode = string.Equals(Environment.GetEnvironmentVariable("KIMKIM_VPN_MODE"), "proxy", StringComparison.OrdinalIgnoreCase)
+            ? SingBoxRunMode.Proxy
+            : SingBoxRunMode.Tun;
+        var clashSecret = Guid.NewGuid().ToString("N");
+
+        var adapter = new SingBoxEngineAdapter(
+            new SingBoxEngineOptions
+            {
+                ExecutablePath = Environment.GetEnvironmentVariable("KIMKIM_ENGINE_BIN")
+                    ?? Path.Combine(engineDirectory, "sing-box.exe"),
+                WorkingDirectory = runtimeDirectory,
+            },
+            generator,
+            new SingBoxRunSettings(runMode, LocalProxyPort: 23334, ClashApiPort: 23335, ClashApiSecret: clashSecret));
+
+        var prober = new TunnelProber(() => managerRef?.ActiveSettings);
+        var monitor = new VpnConnectionMonitor(
+            adapter,
+            () => managerRef?.ActiveSettings,
+            new HttpClashApiClient(),
+            prober,
+            TimeSpan.FromSeconds(7),
+            _loggerFactory.CreateLogger<VpnConnectionMonitor>());
+
+        var directExitIp = await TunnelVerification.CaptureDirectExitIpAsync();
+        var manager = new VpnConnectionManager(
+            adapter,
+            resolver,
+            state,
+            () => new SingBoxRunSettings(runMode, LocalProxyPort: 23334, ClashApiPort: 23335, ClashApiSecret: clashSecret),
+            monitor,
+            tunnelVerifier: TunnelVerification.CreateVerifier(
+                prober,
+                directExitIp,
+                message => _logger.LogInformation("{Message}", message)));
+        managerRef = manager;
+
+        var coordinator = new VpnReconnectCoordinator(
+            manager,
+            nextServerProvider: () => null,
+            _loggerFactory.CreateLogger<VpnReconnectCoordinator>());
+        monitor.ConnectionLost += (_, _) => coordinator.OnLinkLost();
+        adapter.UnexpectedExit += (_, _) => coordinator.OnLinkLost();
+
+        var handler = new IpcVpnRequestHandler(manager, resolver);
+
+        // ACL pipe пускает всех Authenticated Users: команды под SYSTEM принимает только наш GUI —
+        // образ процесса клиента обязан лежать в каталоге пакета.
+        var peerValidator = ProcessImagePeerValidator.ForServiceDirectory(
+            engineDirectory,
+            Environment.GetEnvironmentVariable(ProcessImagePeerValidator.AllowedDirectoryVariable));
+        _logger.LogInformation("IPC clients are accepted only from processes in: {Directory}", peerValidator.AllowedRoot);
+        await using var server = new VpnServiceIpcServer(
+            "kimkim-vpn-service",
+            handler,
+            _loggerFactory.CreateLogger<VpnServiceIpcServer>(),
+            peerValidator);
+
+        state.StateChanged += async (_, newState) =>
+            await server.PublishEventAsync(IpcEvents.State, newState.ToString(), stoppingToken);
+        monitor.Snapshot += async (_, snapshot) =>
+            await server.PublishEventAsync(IpcEvents.Snapshot, snapshot, stoppingToken);
+
+        _logger.LogInformation("KimKim VPN service started");
+        try
+        {
+            await server.RunAsync(stoppingToken);
+        }
+        finally
+        {
+            _logger.LogInformation("KimKim VPN service stopping");
+            await manager.DisconnectAsync(CancellationToken.None);
+            adapter.Dispose();
+            monitor.Dispose();
+            coordinator.Dispose();
+        }
+    }
+}

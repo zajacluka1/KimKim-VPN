@@ -1,0 +1,271 @@
+<ResourceDictionary xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+                    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+                    xmlns:c="clr-namespace:VpnClient.App.Controls">
+
+    <!-- Индикатор «идёт проверка»: дуга вращается, только пока элемент виден -->
+    <Style TargetType="{x:Type c:Spinner}">
+        <Setter Property="Width" Value="18" />
+        <Setter Property="Height" Value="18" />
+        <Setter Property="IsTabStop" Value="False" />
+        <Setter Property="Focusable" Value="False" />
+        <Setter Property="IsHitTestVisible" Value="False" />
+        <Setter Property="Template">
+            <Setter.Value>
+                <ControlTemplate TargetType="{x:Type c:Spinner}">
+                    <ControlTemplate.Resources>
+                        <Storyboard x:Key="Spin" TargetName="Ring" RepeatBehavior="Forever">
+                            <DoubleAnimation Storyboard.TargetProperty="(UIElement.RenderTransform).(RotateTransform.Angle)" From="0" To="360" Duration="0:0:0.9" />
+                        </Storyboard>
+                    </ControlTemplate.Resources>
+                    <c:Ring x:Name="Ring" Progress="0.3" Thickness="2.4" TrackBrush="{StaticResource StatusNeutralSoft}"
+                            ProgressBrush="{StaticResource Accent}" RenderTransformOrigin="0.5,0.5">
+                        <c:Ring.RenderTransform>
+                            <RotateTransform Angle="0" />
+                        </c:Ring.RenderTransform>
+                    </c:Ring>
+                    <ControlTemplate.Triggers>
+                        <Trigger Property="IsVisible" Value="True">
+                            <Trigger.EnterActions>
+                                <BeginStoryboard x:Name="SpinBoard" Storyboard="{StaticResource Spin}" />
+                            </Trigger.EnterActions>
+                            <Trigger.ExitActions>
+                                <StopStoryboard BeginStoryboardName="SpinBoard" />
+                            </Trigger.ExitActions>
+                        </Trigger>
+                    </ControlTemplate.Triggers>
+                </ControlTemplate>
+            </Setter.Value>
+        </Setter>
+    </Style>
+
+    <!-- Кнопка с пиктограммой -->
+    <Style x:Key="IconButton" TargetType="{x:Type c:IconButton}">
+        <Setter Property="Width" Value="46" />
+        <Setter Property="Height" Value="34" />
+        <Setter Property="Padding" Value="0" />
+        <Setter Property="CornerRadius" Value="8" />
+        <Setter Property="Background" Value="Transparent" />
+        <Setter Property="HoverBackground" Value="{StaticResource CaptionHover}" />
+        <Setter Property="PressedBackground" Value="{StaticResource CaptionPress}" />
+        <Setter Property="BorderThickness" Value="0" />
+        <Setter Property="IconSize" Value="15" />
+        <Setter Property="IconStroke" Value="1.4" />
+        <Setter Property="IconBrush" Value="{StaticResource TextPrimary}" />
+        <Setter Property="HoverIconBrush" Value="{StaticResource TextPrimary}" />
+        <Setter Property="IconFill" Value="{x:Null}" />
+        <Setter Property="Cursor" Value="Hand" />
+        <Setter Property="FocusVisualStyle" Value="{x:Null}" />
+        <Setter Property="SnapsToDevicePixels" Value="True" />
+        <Setter Property="Template">
+            <Setter.Value>
+                <ControlTemplate TargetType="{x:Type c:IconButton}">
+                    <Grid Background="Transparent">
+                        <Border x:Name="Bd" Background="{TemplateBinding Background}" BorderBrush="{TemplateBinding BorderBrush}"
+                                BorderThickness="{TemplateBinding BorderThickness}" CornerRadius="{TemplateBinding CornerRadius}" SnapsToDevicePixels="True" />
+                        <Path Data="{TemplateBinding Icon}" Width="{TemplateBinding IconSize}" Height="{TemplateBinding IconSize}" Stretch="Uniform"
+                              HorizontalAlignment="Center" VerticalAlignment="Center"
+                              Stroke="{TemplateBinding IconBrush}" StrokeThickness="{TemplateBinding IconStroke}" Fill="{TemplateBinding IconFill}"
+                              StrokeLineJoin="Round" StrokeStartLineCap="Round" StrokeEndLineCap="Round" IsHitTestVisible="False" />
+                    </Grid>
+                    <ControlTemplate.Triggers>
+                        <Trigger Property="IsMouseOver" Value="True">
+                            <Setter TargetName="Bd" Property="Background" Value="{Binding HoverBackground, RelativeSource={RelativeSource TemplatedParent}}" />
+                            <Setter Property="IconBrush" Value="{Binding HoverIconBrush, RelativeSource={RelativeSource TemplatedParent}}" />
+                        </Trigger>
+                        <Trigger Property="IsPressed" Value="True">
+                            <Setter TargetName="Bd" Property="Background" Value="{Binding PressedBackground, RelativeSource={RelativeSource TemplatedParent}}" />
+                        </Trigger>
+                        <Trigger Property="IsEnabled" Value="False">
+                            <Setter TargetName="Bd" Property="Opacity" Value="0.4" />
+                        </Trigger>
+                    </ControlTemplate.Triggers>
+                </ControlTemplate>
+            </Setter.Value>
+        </Setter>
+    </Style>
+
+    <Style x:Key="CaptionCloseButton" TargetType="{x:Type c:IconButton}" BasedOn="{StaticResource IconButton}">
+        <Setter Property="HoverBackground" Value="{StaticResource CaptionCloseHover}" />
+        <Setter Property="PressedBackground" Value="#FFF1707A" />
+        <Setter Property="HoverIconBrush" Value="#FFFFFFFF" />
+    </Style>
+
+    <Style x:Key="RailIconButton" TargetType="{x:Type c:IconButton}" BasedOn="{StaticResource IconButton}">
+        <Setter Property="Width" Value="42" />
+        <Setter Property="Height" Value="42" />
+        <Setter Property="CornerRadius" Value="21" />
+        <Setter Property="IconSize" Value="18" />
+        <Setter Property="Background" Value="{StaticResource CardBackground}" />
+        <Setter Property="BorderThickness" Value="1" />
+        <Setter Property="BorderBrush" Value="{StaticResource CardBorder}" />
+        <Setter Property="IconBrush" Value="{StaticResource TextSecondary}" />
+        <Setter Property="HoverIconBrush" Value="{StaticResource Accent}" />
+    </Style>
+
+    <!-- Плитка метрики -->
+    <Style TargetType="{x:Type c:MetricTile}">
+        <Setter Property="Foreground" Value="{StaticResource TextPrimary}" />
+        <Setter Property="ValueBrush" Value="{StaticResource TextPrimary}" />
+        <Setter Property="IsTabStop" Value="False" />
+        <Setter Property="Focusable" Value="False" />
+        <Setter Property="SnapsToDevicePixels" Value="True" />
+        <Setter Property="Template">
+            <Setter.Value>
+                <ControlTemplate TargetType="{x:Type c:MetricTile}">
+                    <Border Background="{StaticResource CardBackground}" BorderBrush="{StaticResource CardBorder}" BorderThickness="1"
+                            CornerRadius="12" Padding="14,12" SnapsToDevicePixels="True">
+                        <StackPanel>
+                            <StackPanel Orientation="Horizontal">
+                                <Path Style="{StaticResource IconStroke}" Data="{TemplateBinding Icon}" Width="15" Height="15"
+                                      Stroke="{StaticResource TextTertiary}" VerticalAlignment="Center" />
+                                <TextBlock Text="{TemplateBinding Label}" Style="{StaticResource Caption}" VerticalAlignment="Center" Margin="8,0,0,0" />
+                            </StackPanel>
+                            <Grid Margin="0,8,0,0">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="Auto" />
+                                    <ColumnDefinition Width="*" />
+                                </Grid.ColumnDefinitions>
+                                <Ellipse x:Name="Dot" Width="8" Height="8" Fill="{TemplateBinding DotBrush}" VerticalAlignment="Center" Margin="0,0,8,0" />
+                                <TextBlock Grid.Column="1" Text="{Binding Value, RelativeSource={RelativeSource TemplatedParent}}" FontSize="14.5" FontWeight="SemiBold"
+                                           Foreground="{Binding ValueBrush, RelativeSource={RelativeSource TemplatedParent}}" VerticalAlignment="Center"
+                                           TextTrimming="CharacterEllipsis" />
+                            </Grid>
+                            <ContentPresenter />
+                        </StackPanel>
+                    </Border>
+                    <ControlTemplate.Triggers>
+                        <Trigger Property="DotBrush" Value="{x:Null}">
+                            <Setter TargetName="Dot" Property="Visibility" Value="Collapsed" />
+                        </Trigger>
+                    </ControlTemplate.Triggers>
+                </ControlTemplate>
+            </Setter.Value>
+        </Setter>
+    </Style>
+
+    <!--
+      Кнопка питания: кольцо + «лицевой» круг + свечение. Состояния — триггеры по StatusKind;
+      анимации включаются только при видимом окне (IsAnimating / IsWindowActive).
+    -->
+    <Style x:Key="PowerButton" TargetType="{x:Type c:PowerButton}">
+        <Setter Property="Width" Value="200" />
+        <Setter Property="Height" Value="200" />
+        <Setter Property="Background" Value="Transparent" />
+        <Setter Property="Foreground" Value="#FFFFFFFF" />
+        <Setter Property="Cursor" Value="Hand" />
+        <Setter Property="FocusVisualStyle" Value="{x:Null}" />
+        <Setter Property="SnapsToDevicePixels" Value="True" />
+        <Setter Property="Template">
+            <Setter.Value>
+                <ControlTemplate TargetType="{x:Type c:PowerButton}">
+                    <ControlTemplate.Resources>
+                        <ScaleTransform x:Key="HoverScale" ScaleX="1.03" ScaleY="1.03" />
+                        <ScaleTransform x:Key="PressedScale" ScaleX="0.97" ScaleY="0.97" />
+                        <Storyboard x:Key="SpinRing" TargetName="Ring" RepeatBehavior="Forever">
+                            <DoubleAnimation Storyboard.TargetProperty="StartAngle" From="-90" To="270" Duration="0:0:1.1" />
+                        </Storyboard>
+                        <Storyboard x:Key="PulseGlow" TargetName="Glow" RepeatBehavior="Forever" AutoReverse="True">
+                            <DoubleAnimation Storyboard.TargetProperty="Opacity" From="0.55" To="0.9" Duration="0:0:2.4" />
+                        </Storyboard>
+                    </ControlTemplate.Resources>
+                    <Grid x:Name="Root">
+                        <Grid.RenderTransformOrigin>0.5,0.5</Grid.RenderTransformOrigin>
+                        <Grid.RenderTransform>
+                            <ScaleTransform />
+                        </Grid.RenderTransform>
+                        <Ellipse x:Name="Glow" Margin="-36" Opacity="0" Fill="{StaticResource StatusSuccess}">
+                            <Ellipse.OpacityMask>
+                                <RadialGradientBrush Center="0.5,0.5" GradientOrigin="0.5,0.5">
+                                    <GradientStop Color="#FFFFFFFF" Offset="0.6" />
+                                    <GradientStop Color="#00FFFFFF" Offset="1" />
+                                </RadialGradientBrush>
+                            </Ellipse.OpacityMask>
+                        </Ellipse>
+                        <c:Ring x:Name="Ring" Margin="12" Progress="1" Thickness="8" TrackThickness="0" ProgressBrush="{StaticResource IdleRingBrush}" />
+                        <Ellipse x:Name="Face" Margin="24" Fill="{StaticResource FaceBrush}" />
+                        <Ellipse x:Name="FaceRim" Margin="24" Fill="{x:Null}" Stroke="{StaticResource FaceRim}" StrokeThickness="1" />
+                        <Path x:Name="Glyph" Data="{StaticResource IconPower}" Width="68" Height="68" Stretch="Uniform" Fill="{x:Null}"
+                              Stroke="{StaticResource PowerGlyph}" StrokeThickness="1.7" StrokeLineJoin="Round"
+                              StrokeStartLineCap="Round" StrokeEndLineCap="Round" IsHitTestVisible="False" />
+                        <Ellipse x:Name="FocusRing" Margin="2" Fill="{x:Null}" Stroke="{StaticResource Accent}" StrokeThickness="1"
+                                 StrokeDashArray="2 3" Visibility="Collapsed" />
+                    </Grid>
+                    <ControlTemplate.Triggers>
+                        <Trigger Property="IsMouseOver" Value="True">
+                            <Setter TargetName="Root" Property="RenderTransform" Value="{StaticResource HoverScale}" />
+                        </Trigger>
+                        <Trigger Property="IsPressed" Value="True">
+                            <Setter TargetName="Root" Property="RenderTransform" Value="{StaticResource PressedScale}" />
+                        </Trigger>
+                        <Trigger Property="IsKeyboardFocused" Value="True">
+                            <Setter TargetName="FocusRing" Property="Visibility" Value="Visible" />
+                        </Trigger>
+                        <Trigger Property="IsEnabled" Value="False">
+                            <Setter TargetName="Root" Property="Opacity" Value="0.55" />
+                        </Trigger>
+
+                        <!-- Подключение: янтарная «бегущая» дуга -->
+                        <Trigger Property="StatusKind" Value="Busy">
+                            <Setter TargetName="Ring" Property="ProgressBrush" Value="{StaticResource StatusWarning}" />
+                            <Setter TargetName="Ring" Property="TrackThickness" Value="8" />
+                            <Setter TargetName="Ring" Property="TrackBrush" Value="{StaticResource StatusWarningSoft}" />
+                            <Setter TargetName="Ring" Property="Progress" Value="0.72" />
+                            <Setter TargetName="Glow" Property="Fill" Value="{StaticResource StatusWarning}" />
+                            <Setter TargetName="Glow" Property="Opacity" Value="0.4" />
+                        </Trigger>
+                        <Trigger Property="IsAnimating" Value="True">
+                            <Trigger.EnterActions>
+                                <BeginStoryboard x:Name="SpinStoryboard" Storyboard="{StaticResource SpinRing}" />
+                            </Trigger.EnterActions>
+                            <Trigger.ExitActions>
+                                <StopStoryboard BeginStoryboardName="SpinStoryboard" />
+                            </Trigger.ExitActions>
+                        </Trigger>
+
+                        <!-- Защищено: зелёное кольцо, зелёный круг, свечение -->
+                        <Trigger Property="StatusKind" Value="Protected">
+                            <Setter TargetName="Ring" Property="ProgressBrush" Value="{StaticResource StatusSuccess}" />
+                            <Setter TargetName="Face" Property="Fill" Value="{StaticResource ActiveFaceBrush}" />
+                            <Setter TargetName="FaceRim" Property="Stroke" Value="{StaticResource StatusSuccessSoft}" />
+                            <Setter TargetName="Glow" Property="Fill" Value="{StaticResource StatusSuccess}" />
+                            <Setter TargetName="Glow" Property="Opacity" Value="0.6" />
+                            <Setter TargetName="Glyph" Property="Stroke" Value="#FFFFFFFF" />
+                        </Trigger>
+
+                        <!-- Отключение: нейтральная «бегущая» дуга -->
+                        <Trigger Property="StatusKind" Value="Stopping">
+                            <Setter TargetName="Ring" Property="ProgressBrush" Value="{StaticResource StatusNeutral}" />
+                            <Setter TargetName="Ring" Property="TrackThickness" Value="8" />
+                            <Setter TargetName="Ring" Property="TrackBrush" Value="{StaticResource StatusNeutralSoft}" />
+                            <Setter TargetName="Ring" Property="Progress" Value="0.72" />
+                            <Setter TargetName="Glow" Property="Fill" Value="{StaticResource StatusNeutral}" />
+                            <Setter TargetName="Glow" Property="Opacity" Value="0.2" />
+                        </Trigger>
+
+                        <!-- Ошибка: красное кольцо и свечение -->
+                        <Trigger Property="StatusKind" Value="Error">
+                            <Setter TargetName="Ring" Property="ProgressBrush" Value="{StaticResource StatusDanger}" />
+                            <Setter TargetName="Glow" Property="Fill" Value="{StaticResource StatusDanger}" />
+                            <Setter TargetName="Glow" Property="Opacity" Value="0.55" />
+                        </Trigger>
+
+                        <!-- Пульс свечения — только когда окно видно -->
+                        <MultiTrigger>
+                            <MultiTrigger.Conditions>
+                                <Condition Property="StatusKind" Value="Protected" />
+                                <Condition Property="IsWindowActive" Value="True" />
+                            </MultiTrigger.Conditions>
+                            <MultiTrigger.EnterActions>
+                                <BeginStoryboard x:Name="PulseStoryboard" Storyboard="{StaticResource PulseGlow}" />
+                            </MultiTrigger.EnterActions>
+                            <MultiTrigger.ExitActions>
+                                <StopStoryboard BeginStoryboardName="PulseStoryboard" />
+                            </MultiTrigger.ExitActions>
+                        </MultiTrigger>
+                    </ControlTemplate.Triggers>
+                </ControlTemplate>
+            </Setter.Value>
+        </Setter>
+    </Style>
+
+</ResourceDictionary>

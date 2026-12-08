@@ -1,0 +1,66 @@
+<ResourceDictionary xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+                    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
+
+    <!-- Светлая тема «Mica Light»: белый картон, кобальтовый акцент; статусы — та же семантика. -->
+    <Color x:Key="WindowBackground">#FFF5F7FC</Color>
+    <Color x:Key="AuroraViolet">#FFC9D4FF</Color>
+    <Color x:Key="AuroraCyan">#FFBEE7FD</Color>
+    <Color x:Key="AuroraBlue">#FFCFE0FF</Color>
+    <Color x:Key="RailBackground">#00FFFFFF</Color>
+
+    <Color x:Key="CardBackground">#FFFFFFFF</Color>
+    <Color x:Key="CardBackgroundHover">#FFF2F5FC</Color>
+    <Color x:Key="CardBackgroundSelected">#FFE9EEFF</Color>
+    <Color x:Key="CardBorder">#FFE2E7F1</Color>
+    <Color x:Key="CardBorderHover">#FFC6D0E3</Color>
+    <Color x:Key="CardBorderSelected">#FF4263EB</Color>
+    <Color x:Key="Divider">#FFE4E8F1</Color>
+
+    <Color x:Key="TextPrimary">#FF101828</Color>
+    <Color x:Key="TextSecondary">#FF59647C</Color>
+    <Color x:Key="TextTertiary">#FF8A93A9</Color>
+    <Color x:Key="TextOnAccent">#FFFFFFFF</Color>
+    <Color x:Key="TextOnWarning">#FF3B2700</Color>
+    <Color x:Key="TextOnSuccess">#FF04301F</Color>
+
+    <Color x:Key="Accent">#FF4263EB</Color>
+    <Color x:Key="AccentHover">#FF3657D6</Color>
+    <Color x:Key="AccentPressed">#FF2F4BC0</Color>
+    <Color x:Key="AccentSoft">#1A4263EB</Color>
+    <Color x:Key="AccentViolet">#FF8B6CFA</Color>
+    <Color x:Key="RingIdleStart">#FF4263EB</Color>
+
+    <Color x:Key="FaceCenter">#FFFFFFFF</Color>
+    <Color x:Key="FaceEdge">#FFE9EDF8</Color>
+    <Color x:Key="FaceRim">#FFD5DBEA</Color>
+    <Color x:Key="PowerGlyph">#FF101828</Color>
+    <Color x:Key="FaceActiveStart">#FF2FD39B</Color>
+    <Color x:Key="FaceActiveEnd">#FF12A5A0</Color>
+
+    <Color x:Key="StatusDanger">#FFE5484D</Color>
+    <Color x:Key="StatusDangerSoft">#1AE5484D</Color>
+    <Color x:Key="StatusWarning">#FFE8930C</Color>
+    <Color x:Key="StatusWarningSoft">#1FE8930C</Color>
+    <Color x:Key="StatusSuccess">#FF18A657</Color>
+    <Color x:Key="StatusSuccessSoft">#1A18A657</Color>
+    <Color x:Key="StatusNeutral">#FF8390A8</Color>
+    <Color x:Key="StatusNeutralSoft">#1F8390A8</Color>
+
+    <Color x:Key="ToggleOff">#FFCBD2E1</Color>
+    <Color x:Key="ToggleKnob">#FFFFFFFF</Color>
+    <Color x:Key="InputBackground">#FFFFFFFF</Color>
+    <Color x:Key="InputBorder">#FFDCE2EF</Color>
+    <Color x:Key="PlaceholderText">#FF98A1B7</Color>
+    <Color x:Key="ScrollThumb">#FFC4CBDB</Color>
+    <Color x:Key="ScrollThumbHover">#FFA6B0C7</Color>
+
+    <Color x:Key="CaptionHover">#FFE8ECF6</Color>
+    <Color x:Key="CaptionPress">#FFDCE2F0</Color>
+    <Color x:Key="CaptionCloseHover">#FFE81123</Color>
+    <Color x:Key="PopupBackground">#FFFFFFFF</Color>
+
+    <Color x:Key="LogoStart">#FF17C3B2</Color>
+    <Color x:Key="LogoEnd">#FF0E86C4</Color>
+    <Color x:Key="BarsMuted">#22000000</Color>
+
+</ResourceDictionary>

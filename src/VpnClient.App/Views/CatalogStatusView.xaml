@@ -1,0 +1,49 @@
+<UserControl x:Class="VpnClient.App.Views.CatalogStatusView"
+             xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:c="clr-namespace:VpnClient.App.Controls"
+             xmlns:loc="clr-namespace:VpnClient.App.Localization">
+    <!--
+      Состояние каталога для выбранной страны (DataContext — MainViewModel):
+      проверяем / в стране нет серверов / серверов нет нигде / список не загрузился.
+      Когда серверы есть, все панели свёрнуты и место не занимают.
+    -->
+    <Grid MaxWidth="440">
+        <!-- Идёт проверка: серверы загружаются и проверяются -->
+        <StackPanel Orientation="Horizontal" Visibility="{Binding IsCatalogChecking, Converter={StaticResource BoolVisible}}">
+            <c:Spinner VerticalAlignment="Center" />
+            <TextBlock Text="{loc:Str CheckingServers}" FontSize="14" Foreground="{StaticResource TextSecondary}"
+                       VerticalAlignment="Center" Margin="10,0,0,0" TextWrapping="Wrap" />
+        </StackPanel>
+
+        <!-- В выбранной стране нет серверов: куда перейти -->
+        <StackPanel Visibility="{Binding IsCountryEmpty, Converter={StaticResource BoolVisible}}">
+            <TextBlock Text="{Binding CatalogStatusText}" Style="{StaticResource FieldLabel}" TextWrapping="Wrap" />
+            <TextBlock Text="{Binding EmptyCountryHint}" Style="{StaticResource FieldHint}" TextWrapping="Wrap" Margin="0,4,0,0" />
+            <StackPanel Orientation="Horizontal" Margin="0,10,0,0">
+                <c:AppButton Style="{StaticResource CardButton}" Height="38" Padding="16,0"
+                             Content="{loc:Str ChooseCountry}" Command="{Binding ChooseCountryCommand}" />
+                <!-- «Повторить» рядом, когда вариантов больше нет: серверы появляются и исчезают -->
+                <c:AppButton Style="{StaticResource LinkButton}" Height="38" Margin="10,0,0,0" VerticalAlignment="Center"
+                             Content="{loc:Str Retry}" Command="{Binding RetryCatalogCommand}"
+                             Visibility="{Binding CanRetryCatalog, Converter={StaticResource BoolVisible}}" />
+            </StackPanel>
+        </StackPanel>
+
+        <!-- Проверка закончилась, серверов нет ни в одной стране -->
+        <StackPanel Visibility="{Binding IsCatalogEmpty, Converter={StaticResource BoolVisible}}">
+            <TextBlock Text="{loc:Str NoServers}" Style="{StaticResource FieldLabel}" TextWrapping="Wrap" />
+            <TextBlock Text="{loc:Str NoServersAnywhere}" Style="{StaticResource FieldHint}" TextWrapping="Wrap" Margin="0,4,0,0" />
+            <c:AppButton Style="{StaticResource CardButton}" Height="38" Padding="16,0" Margin="0,10,0,0" HorizontalAlignment="Left"
+                         Content="{loc:Str Retry}" Command="{Binding RetryCatalogCommand}" />
+        </StackPanel>
+
+        <!-- Список серверов не загрузился -->
+        <StackPanel Visibility="{Binding IsCatalogFailed, Converter={StaticResource BoolVisible}}">
+            <TextBlock Text="{loc:Str CatalogFailed}" Style="{StaticResource FieldLabel}" TextWrapping="Wrap" />
+            <TextBlock Text="{loc:Str CatalogFailedHint}" Style="{StaticResource FieldHint}" TextWrapping="Wrap" Margin="0,4,0,0" />
+            <c:AppButton Style="{StaticResource CardButton}" Height="38" Padding="16,0" Margin="0,10,0,0" HorizontalAlignment="Left"
+                         Content="{loc:Str Retry}" Command="{Binding RetryCatalogCommand}" />
+        </StackPanel>
+    </Grid>
+</UserControl>

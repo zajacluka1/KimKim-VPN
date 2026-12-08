@@ -1,0 +1,177 @@
+<UserControl x:Class="VpnClient.App.Views.HomeView"
+             xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:c="clr-namespace:VpnClient.App.Controls"
+             xmlns:loc="clr-namespace:VpnClient.App.Localization"
+             xmlns:vm="clr-namespace:VpnClient.App.ViewModels"
+             xmlns:views="clr-namespace:VpnClient.App.Views">
+    <UserControl.Resources>
+        <!-- Одна кнопка: Connect в отключённом состоянии, Disconnect (он же «отмена») — в остальных. -->
+        <Style x:Key="ConnectButton" TargetType="{x:Type c:PowerButton}" BasedOn="{StaticResource PowerButton}">
+            <Setter Property="Command" Value="{Binding ConnectCommand}" />
+            <Style.Triggers>
+                <DataTrigger Binding="{Binding CanDisconnect}" Value="True">
+                    <Setter Property="Command" Value="{Binding DisconnectCommand}" />
+                </DataTrigger>
+            </Style.Triggers>
+        </Style>
+
+        <Style x:Key="ManualServerPicker" TargetType="{x:Type c:CardComboBox}" BasedOn="{StaticResource PickerComboBox}">
+            <Style.Triggers>
+                <DataTrigger Binding="{Binding IsAutoSelect}" Value="True">
+                    <Setter Property="Visibility" Value="Collapsed" />
+                </DataTrigger>
+            </Style.Triggers>
+        </Style>
+
+        <Style x:Key="SessionTimer" TargetType="{x:Type TextBlock}">
+            <Setter Property="FontFamily" Value="{StaticResource FontDisplay}" />
+            <Setter Property="FontSize" Value="26" />
+            <Setter Property="FontWeight" Value="Light" />
+            <Setter Property="Foreground" Value="{StaticResource TextSecondary}" />
+            <Setter Property="HorizontalAlignment" Value="Center" />
+            <Setter Property="Margin" Value="0,10,0,0" />
+            <Setter Property="Visibility" Value="Collapsed" />
+            <Style.Triggers>
+                <DataTrigger Binding="{Binding StatusKind}" Value="Protected">
+                    <Setter Property="Visibility" Value="Visible" />
+                </DataTrigger>
+            </Style.Triggers>
+        </Style>
+
+        <Style x:Key="StatusTile" TargetType="{x:Type c:MetricTile}" BasedOn="{StaticResource {x:Type c:MetricTile}}">
+            <Setter Property="DotBrush" Value="{StaticResource StatusDanger}" />
+            <Style.Triggers>
+                <DataTrigger Binding="{Binding StatusKind}" Value="Busy">
+                    <Setter Property="DotBrush" Value="{StaticResource StatusWarning}" />
+                </DataTrigger>
+                <DataTrigger Binding="{Binding StatusKind}" Value="Protected">
+                    <Setter Property="DotBrush" Value="{StaticResource StatusSuccess}" />
+                </DataTrigger>
+                <DataTrigger Binding="{Binding StatusKind}" Value="Stopping">
+                    <Setter Property="DotBrush" Value="{StaticResource StatusNeutral}" />
+                </DataTrigger>
+            </Style.Triggers>
+        </Style>
+    </UserControl.Resources>
+
+    <!-- MaxWidth: в развёрнутом окне колонки не разъезжаются, страница центрируется. -->
+    <Grid Margin="32,4,32,24" MaxWidth="1240" HorizontalAlignment="Center">
+        <Grid.RowDefinitions>
+            <RowDefinition Height="*" />
+            <RowDefinition Height="Auto" />
+        </Grid.RowDefinitions>
+
+        <ScrollViewer Grid.Row="0" VerticalScrollBarVisibility="Hidden" HorizontalScrollBarVisibility="Disabled" Focusable="False">
+            <Grid MinHeight="468">
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="5*" MinWidth="330" />
+                    <ColumnDefinition Width="6*" MinWidth="380" />
+                </Grid.ColumnDefinitions>
+
+                <!-- ───── Слева: статус, кнопка питания, действие ───── -->
+                <StackPanel Grid.Column="0" VerticalAlignment="Center" HorizontalAlignment="Center" MaxWidth="370">
+                    <Border Style="{StaticResource StatusChip}" HorizontalAlignment="Center">
+                        <TextBlock Text="{Binding StatusCaption}" />
+                    </Border>
+
+                    <c:PowerButton Style="{StaticResource ConnectButton}" Margin="0,18,0,8"
+                                   StatusKind="{Binding StatusKind}" IsBusy="{Binding IsBusy}"
+                                   AutomationProperties.Name="{Binding MainButtonText}" />
+
+                    <TextBlock Text="{Binding MainButtonText}" FontFamily="{StaticResource FontDisplay}" FontSize="30" FontWeight="Bold"
+                               Foreground="{StaticResource TextPrimary}" HorizontalAlignment="Center" />
+                    <TextBlock Text="{Binding SubtitleText}" FontSize="14" Foreground="{StaticResource TextSecondary}"
+                               HorizontalAlignment="Center" Margin="0,6,0,0" TextWrapping="Wrap" TextAlignment="Center" MaxWidth="340" />
+                    <TextBlock Text="{Binding UptimeText}" Style="{StaticResource SessionTimer}" />
+
+                    <Border Style="{StaticResource BannerDanger}" Margin="0,14,0,0" Visibility="{Binding LastError, Converter={StaticResource NotNullVisible}}">
+                        <StackPanel Orientation="Horizontal">
+                            <Path Style="{StaticResource IconStroke}" Data="{StaticResource IconWarning}" Width="16" Height="16"
+                                  Stroke="{StaticResource StatusDanger}" VerticalAlignment="Top" Margin="0,1,10,0" />
+                            <TextBlock Text="{Binding LastError}" TextWrapping="Wrap" MaxWidth="310" />
+                        </StackPanel>
+                    </Border>
+                    <Border Style="{StaticResource BannerWarning}" Margin="0,10,0,0" Visibility="{Binding NoticeText, Converter={StaticResource NotNullVisible}}">
+                        <TextBlock Text="{Binding NoticeText}" TextWrapping="Wrap" MaxWidth="330" />
+                    </Border>
+                </StackPanel>
+
+                <!-- ───── Справа: страна, режим, быстрые серверы ───── -->
+                <Grid Grid.Column="1" Margin="32,0,0,0" VerticalAlignment="Center" x:Name="PickerColumn">
+                    <Grid.RowDefinitions>
+                        <RowDefinition Height="Auto" />
+                        <RowDefinition Height="Auto" />
+                        <RowDefinition Height="Auto" />
+                        <RowDefinition Height="Auto" />
+                        <RowDefinition Height="Auto" />
+                    </Grid.RowDefinitions>
+
+                    <!-- 2. Выбор страны: флаг, название, число доступных серверов (§8.1) -->
+                    <c:CardComboBox x:Name="CountryPicker" Grid.Row="0" Style="{StaticResource PickerComboBox}" ItemContainerStyle="{StaticResource PickerItem}"
+                                    ItemsSource="{Binding Countries}" SelectedItem="{Binding SelectedCountry, Mode=TwoWay}"
+                                    SelectionTemplate="{StaticResource CountryCardTemplate}" ItemTemplate="{StaticResource CountryRowTemplate}"
+                                    Tag="{Binding LocationPlaceholder}" AutomationProperties.Name="{loc:Str Location}" />
+
+                    <!-- Автоматический выбор (§8.2) -->
+                    <Border Grid.Row="1" Style="{StaticResource Card}" Margin="0,10,0,0" Padding="16,12">
+                        <Grid>
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="Auto" />
+                                <ColumnDefinition Width="*" />
+                                <ColumnDefinition Width="Auto" />
+                            </Grid.ColumnDefinitions>
+                            <Path Data="{StaticResource IconBolt}" Width="18" Height="18" Stretch="Uniform" Fill="{StaticResource Accent}"
+                                  Stroke="{StaticResource Accent}" StrokeThickness="1" StrokeLineJoin="Round" VerticalAlignment="Center" />
+                            <StackPanel Grid.Column="1" Margin="12,0,8,0" VerticalAlignment="Center">
+                                <TextBlock Text="{loc:Str AutoServer}" Style="{StaticResource FieldLabel}" />
+                                <TextBlock Text="{loc:Str FastestServer}" Style="{StaticResource FieldHint}" Margin="0,2,0,0" />
+                            </StackPanel>
+                            <ToggleButton Grid.Column="2" Style="{StaticResource Switch}" VerticalAlignment="Center"
+                                          IsChecked="{Binding IsAutoSelect, Mode=TwoWay}" AutomationProperties.Name="{loc:Str AutoServer}" />
+                        </Grid>
+                    </Border>
+
+                    <!-- 3. Выбор конкретного сервера: название и задержка (§8.1), только в ручном режиме -->
+                    <c:CardComboBox Grid.Row="2" Style="{StaticResource ManualServerPicker}" ItemContainerStyle="{StaticResource PickerItem}" Margin="0,10,0,0"
+                                    ItemsSource="{Binding Servers}" SelectedItem="{Binding SelectedServer, Mode=TwoWay}"
+                                    SelectionTemplate="{StaticResource ServerCardTemplate}" ItemTemplate="{StaticResource ServerRowTemplate}"
+                                    Tag="{loc:Str ChooseServer}" AutomationProperties.Name="{loc:Str Server}" />
+
+                    <!-- Заголовок «Quick connect» — только когда есть что подключать; иначе здесь состояние каталога -->
+                    <Grid Grid.Row="3" Margin="4,18,4,8" Visibility="{Binding CatalogStatus, Converter={StaticResource EnumMatch}, ConverterParameter=Ready}">
+                        <StackPanel Orientation="Horizontal">
+                            <Path Style="{StaticResource IconStroke}" Data="{StaticResource IconPin}" Width="16" Height="16" Stroke="{StaticResource Accent}" VerticalAlignment="Center" />
+                            <TextBlock Text="{loc:Str QuickConnect}" FontSize="13.5" FontWeight="SemiBold" Foreground="{StaticResource TextPrimary}"
+                                       VerticalAlignment="Center" Margin="8,0,0,0" />
+                        </StackPanel>
+                        <c:AppButton Style="{StaticResource LinkButton}" HorizontalAlignment="Right" Content="{loc:Str ViewAll}"
+                                     Command="{Binding NavigateCommand}" CommandParameter="{x:Static vm:AppPage.Servers}" />
+                    </Grid>
+
+                    <ItemsControl Grid.Row="4" ItemsSource="{Binding QuickServers}" ItemTemplate="{StaticResource QuickRowTemplate}" Focusable="False" />
+                    <views:CatalogStatusView Grid.Row="4" Margin="4,2" />
+                </Grid>
+            </Grid>
+        </ScrollViewer>
+
+        <!-- ───── Нижняя панель метрик ───── -->
+        <Grid Grid.Row="1" Margin="0,20,0,0">
+            <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="*" />
+                <ColumnDefinition Width="*" />
+                <ColumnDefinition Width="*" />
+                <ColumnDefinition Width="*" />
+                <ColumnDefinition Width="*" />
+            </Grid.ColumnDefinitions>
+            <c:MetricTile Margin="0,0,10,0" Label="{loc:Str Download}" Icon="{StaticResource IconArrowDown}" Value="{Binding DownloadSpeedText}">
+                <c:TrafficChart Height="22" Margin="0,6,0,-4" History="{Binding Traffic}" Stroke="{StaticResource Accent}" Fill="{StaticResource AccentSoft}"
+                                BaselineBrush="{StaticResource CardBorder}" />
+            </c:MetricTile>
+            <c:MetricTile Grid.Column="1" Margin="0,0,10,0" Label="{loc:Str Upload}" Icon="{StaticResource IconArrowUp}" Value="{Binding UploadSpeedText}" />
+            <c:MetricTile Grid.Column="2" Margin="0,0,10,0" Label="{loc:Str Uptime}" Icon="{StaticResource IconClock}" Value="{Binding UptimeText}" />
+            <c:MetricTile Grid.Column="3" Margin="0,0,10,0" Label="{loc:Str DataUsed}" Icon="{StaticResource IconServer}" Value="{Binding TrafficText}" />
+            <c:MetricTile Grid.Column="4" Style="{StaticResource StatusTile}" Label="{loc:Str Status}" Icon="{StaticResource IconShieldCheck}" Value="{Binding StateText}" />
+        </Grid>
+    </Grid>
+</UserControl>

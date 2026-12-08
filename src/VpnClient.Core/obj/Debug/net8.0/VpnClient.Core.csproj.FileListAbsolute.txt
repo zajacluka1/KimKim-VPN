@@ -1,0 +1,11 @@
+C:\Users\John\works\KimKim-VPN\src\VpnClient.Core\bin\Debug\net8.0\VpnClient.Core.deps.json
+C:\Users\John\works\KimKim-VPN\src\VpnClient.Core\bin\Debug\net8.0\VpnClient.Core.dll
+C:\Users\John\works\KimKim-VPN\src\VpnClient.Core\bin\Debug\net8.0\VpnClient.Core.pdb
+C:\Users\John\works\KimKim-VPN\src\VpnClient.Core\obj\Debug\net8.0\VpnClient.Core.GeneratedMSBuildEditorConfig.editorconfig
+C:\Users\John\works\KimKim-VPN\src\VpnClient.Core\obj\Debug\net8.0\VpnClient.Core.AssemblyInfoInputs.cache
+C:\Users\John\works\KimKim-VPN\src\VpnClient.Core\obj\Debug\net8.0\VpnClient.Core.AssemblyInfo.cs
+C:\Users\John\works\KimKim-VPN\src\VpnClient.Core\obj\Debug\net8.0\VpnClient.Core.csproj.CoreCompileInputs.cache
+C:\Users\John\works\KimKim-VPN\src\VpnClient.Core\obj\Debug\net8.0\VpnClient.Core.dll
+C:\Users\John\works\KimKim-VPN\src\VpnClient.Core\obj\Debug\net8.0\refint\VpnClient.Core.dll
+C:\Users\John\works\KimKim-VPN\src\VpnClient.Core\obj\Debug\net8.0\VpnClient.Core.pdb
+C:\Users\John\works\KimKim-VPN\src\VpnClient.Core\obj\Debug\net8.0\ref\VpnClient.Core.dll
