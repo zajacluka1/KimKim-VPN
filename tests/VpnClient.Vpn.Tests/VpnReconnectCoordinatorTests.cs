@@ -39,6 +39,8 @@ internal sealed class ScriptedConnectionManager : IVpnConnectionManager, IUserIn
 
     public List<VpnServer> ConnectedWith { get; } = [];
 
+    public List<VpnServer> ReconnectedWith { get; } = [];
+
     public int DisconnectCalls { get; private set; }
 
     /// <summary>Сколько первых вызовов ReconnectAsync завершаются ошибкой.</summary>
@@ -89,6 +91,7 @@ internal sealed class ScriptedConnectionManager : IVpnConnectionManager, IUserIn
     public async Task ReconnectAsync(VpnServer server, CancellationToken cancellationToken = default)
     {
         ReconnectCalls++;
+        ReconnectedWith.Add(server);
         ReconnectStarted?.TrySetResult();
 
         if (BlockReconnectUntilCanceled)
@@ -191,6 +194,36 @@ public class VpnReconnectCoordinatorTests : IDisposable
         coordinator.OnLinkLost();
 
         await UntilAsync(() => manager.ReconnectCalls >= 1 && manager.CurrentServer?.Id == "auto-pick");
+    }
+
+    [Fact]
+    public async Task Fails_over_to_another_healthy_server_after_first_server_fails()
+    {
+        var original = MakeServer("dead-one");
+        var alternative = MakeServer("healthy-two");
+        var candidates = new[] { original, alternative };
+        var manager = new ScriptedConnectionManager
+        {
+            CurrentServer = original,
+            FailFirst = 1,
+        };
+        using var coordinator = new VpnReconnectCoordinator(
+            manager,
+            nextServerProvider: () => null,
+            NullLogger<VpnReconnectCoordinator>.Instance,
+            backoffOverride: [TimeSpan.FromMilliseconds(10)],
+            failoverServerProvider: (_, attempted) =>
+                candidates.FirstOrDefault(server => !attempted.Contains(server.Id)));
+
+        coordinator.OnLinkLost();
+
+        await UntilAsync(() => manager.State == VpnConnectionState.Connected
+            && manager.CurrentServer?.Id == alternative.Id);
+
+        Assert.Collection(
+            manager.ReconnectedWith,
+            first => Assert.Equal(original.Id, first.Id),
+            second => Assert.Equal(alternative.Id, second.Id));
     }
 
     [Fact]
