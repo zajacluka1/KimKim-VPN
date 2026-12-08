@@ -1,5 +1,6 @@
 using System.Text.Json;
 using System.Text.Json.Serialization;
+using VpnClient.Core.Models;
 
 namespace VpnClient.Ipc;
 
@@ -87,3 +88,9 @@ public sealed class IpcEnvelope
         return JsonSerializer.SerializeToElement(payload);
     }
 }
+
+
+/// <summary>Авторитетное состояние службы и сервер, который удерживает её туннель.</summary>
+public sealed record VpnConnectionStateDto(
+    [property: JsonPropertyName("state")] string State,
+    [property: JsonPropertyName("currentServer")] VpnServer? CurrentServer);
