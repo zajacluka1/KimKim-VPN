@@ -163,7 +163,8 @@ public class ConnectionManagerRouterTests
             Assert.Same(remote, router.Current);
             Assert.Equal(VpnConnectionState.Connected, sharedState.Current);
             Assert.Equal("service-active", remote.CurrentServer?.Id);
-            Assert.Equal([VpnConnectionState.Connected], publishedStates);
+            Assert.Single(publishedStates);
+            Assert.Equal(VpnConnectionState.Connected, publishedStates[0]);
         }
         finally
         {
