@@ -144,16 +144,17 @@ public sealed class VpnReconnectCoordinator : IDisposable
         }
 
         var state = await _manager.GetConnectionStateAsync(cancellationToken).ConfigureAwait(false);
-        if (state is VpnConnectionState.Error or VpnConnectionState.Reconnecting)
-        {
-            if (Interlocked.Exchange(ref _signalPending, 0) != 0)
-            {
-                OnLinkLost();
-            }
-        }
-        else
+        var pendingSignal = Volatile.Read(ref _signalPending) != 0;
+        if (state == VpnConnectionState.Connected)
         {
             Interlocked.Exchange(ref _signalPending, 0);
+            return;
+        }
+
+        if (pendingSignal || state is VpnConnectionState.Error or VpnConnectionState.Reconnecting)
+        {
+            Interlocked.Exchange(ref _signalPending, 0);
+            OnLinkLost();
         }
     }
 
@@ -307,14 +308,26 @@ public sealed class VpnReconnectCoordinator : IDisposable
                 }
 
                 var connectionState = await _manager.GetConnectionStateAsync(cancellationToken).ConfigureAwait(false);
-                if (connectionState == VpnConnectionState.Disconnected)
-                {
-                    return false; // Пользователь отключил VPN — не поднимаем его самопроизвольно.
-                }
-
                 if (connectionState == VpnConnectionState.Connected)
                 {
                     return true; // Another owner may have restored the tunnel meanwhile.
+                }
+
+                if (connectionState == VpnConnectionState.Disconnected
+                    && (Volatile.Read(ref _userDisconnected) != 0
+                        || (_manager.CurrentServer ?? GetLastRecoveryServer()) is null))
+                {
+                    return false; // Respect explicit user intent; do not invent a reconnect target.
+                }
+
+                if (connectionState is VpnConnectionState.Preparing
+                    or VpnConnectionState.Connecting
+                    or VpnConnectionState.Disconnecting)
+                {
+                    // Another owner may still be completing an operation after IPC
+                    // session loss. Observe it on the next backoff tick instead of
+                    // queuing a duplicate reconnect behind the manager gate.
+                    continue;
                 }
 
                 // Preserve the original target after a failed attempt clears CurrentServer.
