@@ -1,4 +1,5 @@
 using System.IO.Pipes;
+using System.Text.Json;
 using VpnClient.Core.Interfaces;
 using VpnClient.Core.Models;
 using VpnClient.Core.Services;
