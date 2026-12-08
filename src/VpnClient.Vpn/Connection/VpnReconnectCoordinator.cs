@@ -42,6 +42,9 @@ public sealed class VpnReconnectCoordinator : IDisposable
     private readonly IUserIntentAwareVpnConnectionManager? _intentSource;
     private readonly VpnConnectionManager? _serviceManager;
     private CancellationTokenSource? _activeRecovery;
+    private TaskCompletionSource? _activeRecoveryCompleted;
+    private TaskCompletionSource _handoffSignal =
+        new(TaskCreationOptions.RunContinuationsAsynchronously);
     private VpnServer? _lastRecoveryServer;
     private int _signalPending;
     private int _userDisconnected;
@@ -119,19 +122,42 @@ public sealed class VpnReconnectCoordinator : IDisposable
             return;
         }
 
-        Volatile.Write(ref _enabled, enabled ? 1 : 0);
+        Task? activeRecoveryTask = null;
+        lock (_recoverySync)
+        {
+            if (!enabled)
+            {
+                Volatile.Write(ref _enabled, 0);
+                _handoffSignal.TrySetResult();
+                _lastRecoveryServer = _manager.CurrentServer ?? _lastRecoveryServer;
+                if (_activeRecovery is not null)
+                {
+                    activeRecoveryTask = _activeRecoveryCompleted?.Task;
+                    if (Volatile.Read(ref _userDisconnected) == 0)
+                    {
+                        Interlocked.Exchange(ref _signalPending, 1);
+                    }
+                }
+            }
+            else
+            {
+                if (Volatile.Read(ref _enabled) == 0)
+                {
+                    _handoffSignal = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+                }
+
+                Volatile.Write(ref _enabled, 1);
+            }
+        }
+
         if (!enabled)
         {
-            // Do not cancel an in-flight manager operation during ownership handoff:
-            // cancellation could stop a service tunnel midway through reconnect.
-            // The active loop checks _enabled before starting another attempt.
-            lock (_recoverySync)
+            // Drain the current service recovery operation before the GUI starts
+            // issuing commands through IPC. Backoff waits are interrupted by the
+            // handoff signal, but a manager operation is allowed to finish cleanly.
+            if (activeRecoveryTask is not null)
             {
-                _lastRecoveryServer = _manager.CurrentServer ?? _lastRecoveryServer;
-                if (_activeRecovery is not null && Volatile.Read(ref _userDisconnected) == 0)
-                {
-                    Interlocked.Exchange(ref _signalPending, 1);
-                }
+                await activeRecoveryTask.WaitAsync(cancellationToken).ConfigureAwait(false);
             }
 
             return;
@@ -229,9 +255,11 @@ public sealed class VpnReconnectCoordinator : IDisposable
         }
 
         using var recovery = CancellationTokenSource.CreateLinkedTokenSource(_lifetimeToken);
+        var recoveryCompleted = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         lock (_recoverySync)
         {
             _activeRecovery = recovery;
+            _activeRecoveryCompleted = recoveryCompleted;
             if (Volatile.Read(ref _userDisconnected) != 0)
             {
                 recovery.Cancel();
@@ -267,10 +295,12 @@ public sealed class VpnReconnectCoordinator : IDisposable
                 if (ReferenceEquals(_activeRecovery, recovery))
                 {
                     _activeRecovery = null;
+                    _activeRecoveryCompleted = null;
                 }
             }
 
             _gate.Release();
+            recoveryCompleted.TrySetResult();
             if (Volatile.Read(ref _disposed) == 0
                 && Volatile.Read(ref _enabled) != 0
                 && Volatile.Read(ref _userDisconnected) == 0
@@ -300,11 +330,14 @@ public sealed class VpnReconnectCoordinator : IDisposable
         {
             for (var attempt = 1; attempt <= _maxAttempts; attempt++)
             {
-                await Task.Delay(DelayFor(attempt), cancellationToken).ConfigureAwait(false);
+                if (!await WaitForBackoffOrHandoffAsync(DelayFor(attempt), cancellationToken).ConfigureAwait(false))
+                {
+                    return false; // Recovery ownership was transferred while waiting to retry.
+                }
 
                 if (Volatile.Read(ref _enabled) == 0)
                 {
-                    return false; // Recovery ownership was transferred while waiting to retry.
+                    return false;
                 }
 
                 var connectionState = await _manager.GetConnectionStateAsync(cancellationToken).ConfigureAwait(false);
@@ -363,6 +396,11 @@ public sealed class VpnReconnectCoordinator : IDisposable
                         _logger.LogInformation("Reconnected to {ServerId} after {Attempt} attempt(s)", target.Id, attempt);
                         return true;
                     }
+
+                    if (Volatile.Read(ref _enabled) == 0)
+                    {
+                        return false;
+                    }
                 }
                 catch (VpnException ex)
                 {
@@ -385,6 +423,27 @@ public sealed class VpnReconnectCoordinator : IDisposable
         }
 
         return false;
+    }
+
+    private async Task<bool> WaitForBackoffOrHandoffAsync(
+        TimeSpan delay,
+        CancellationToken cancellationToken)
+    {
+        Task handoffTask;
+        lock (_recoverySync)
+        {
+            handoffTask = _handoffSignal.Task;
+        }
+
+        var delayTask = Task.Delay(delay, cancellationToken);
+        var completed = await Task.WhenAny(delayTask, handoffTask).ConfigureAwait(false);
+        if (completed != delayTask)
+        {
+            return false;
+        }
+
+        await delayTask.ConfigureAwait(false);
+        return Volatile.Read(ref _enabled) != 0;
     }
 
     private TimeSpan DelayFor(int attempt) => _backoff[Math.Min(attempt - 1, _backoff.Length - 1)];
