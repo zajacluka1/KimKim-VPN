@@ -43,6 +43,9 @@ public class ConnectionManagerRouterTests
         await router.DisconnectAsync();
         Assert.Same(remote, router.Current);
         Assert.Equal(1, local.DisconnectCalls);
+        Assert.Equal(1, remote.DisconnectCalls);
+        Assert.Equal(VpnConnectionState.Disconnected, remote.State);
+        Assert.Equal(VpnConnectionState.Disconnected, await router.GetConnectionStateAsync());
     }
 
     [Fact]
@@ -98,7 +101,12 @@ public class ConnectionManagerRouterTests
 
             await IpcProtocol.WriteAsync(
                 pipeServer,
-                IpcEnvelope.Response(request.Id!, ok: true, payload: VpnConnectionState.Connected.ToString()),
+                IpcEnvelope.Response(
+                    request.Id!,
+                    ok: true,
+                    payload: new VpnConnectionStateDto(
+                        VpnConnectionState.Connected.ToString(),
+                        MakeServer("service-active"))),
                 CancellationToken.None);
             await keepServerOpen.Task;
         });
@@ -119,10 +127,12 @@ public class ConnectionManagerRouterTests
             // must keep that state private until the router has committed handover.
             await remote.ResynchronizeAsync().WaitAsync(TimeSpan.FromSeconds(5));
             Assert.Equal(VpnConnectionState.Disconnected, sharedState.Current);
+            Assert.Equal("service-active", remote.CurrentServer?.Id);
 
             Assert.True(await router.TryUpgradeAsync(remote).WaitAsync(TimeSpan.FromSeconds(5)));
             Assert.Same(remote, router.Current);
             Assert.Equal(VpnConnectionState.Connected, sharedState.Current);
+            Assert.Equal("service-active", remote.CurrentServer?.Id);
         }
         finally
         {
