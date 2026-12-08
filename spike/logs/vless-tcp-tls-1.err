@@ -1,0 +1,1 @@
++0100 2026-10-28 00:58:54 [31mERROR[0m [[38;5;68m1081091124[0m 10.0s] connection: open connection to www.gstatic.com:443 using outbound/vless[proxy]: lookup swz.proxyplankton.ru: (exchange6: swz.proxyplankton.ru.: context deadline exceeded | exchange4: swz.proxyplankton.ru.: context deadline exceeded)

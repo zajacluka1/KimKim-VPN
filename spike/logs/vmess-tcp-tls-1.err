@@ -1,0 +1,1 @@
++0100 2026-10-28 01:00:57 [31mERROR[0m [[38;5;46m3493879582[0m 10.0s] connection: open connection to www.gstatic.com:443 using outbound/vmess[proxy]: lookup de.zhou-yufan.com: (exchange6: de.zhou-yufan.com.: context deadline exceeded | exchange4: de.zhou-yufan.com.: context deadline exceeded)

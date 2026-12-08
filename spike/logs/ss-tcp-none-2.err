@@ -1,0 +1,1 @@
++0100 2026-10-28 00:45:24 [31mERROR[0m [[38;5;138m2812816506[0m 10.0s] connection: open connection to www.gstatic.com:443 using outbound/shadowsocks[proxy]: lookup us.betterandbetter.cloud: (exchange6: us.betterandbetter.cloud.: context deadline exceeded | exchange4: us.betterandbetter.cloud.: context deadline exceeded)

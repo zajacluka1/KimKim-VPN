@@ -1,0 +1,1 @@
++0100 2026-10-28 01:00:10 [31mERROR[0m [[38;5;46m3463232245[0m 10.0s] connection: open connection to www.gstatic.com:443 using outbound/vmess[proxy]: lookup dog-jp.kunlun01dns.com: (exchange4: dog-jp.kunlun01dns.com.: context deadline exceeded | exchange6: dog-jp.kunlun01dns.com.: context deadline exceeded)

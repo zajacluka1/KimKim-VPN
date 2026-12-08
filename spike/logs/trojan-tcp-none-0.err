@@ -1,0 +1,1 @@
++0100 2026-10-28 00:45:49 [31mERROR[0m [[38;5;221m3960904202[0m 1.6s] connection: open connection to www.gstatic.com:443 using outbound/trojan[proxy]: tls: failed to verify certificate: x509: certificate signed by unknown authority

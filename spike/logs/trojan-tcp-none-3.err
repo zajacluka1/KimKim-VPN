@@ -1,0 +1,1 @@
++0100 2026-10-28 00:46:16 [31mERROR[0m [[38;5;210m2219578306[0m 10.0s] connection: open connection to www.gstatic.com:443 using outbound/trojan[proxy]: lookup de-bots4.h1cloud.net: (exchange4: de-bots4.h1cloud.net.: context deadline exceeded | exchange6: de-bots4.h1cloud.net.: context deadline exceeded)

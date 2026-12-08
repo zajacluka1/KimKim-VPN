@@ -1,0 +1,1 @@
++0100 2026-10-28 00:59:25 [31mERROR[0m [[38;5;194m72730108[0m 814ms] connection: open connection to www.gstatic.com:443 using outbound/vless[proxy]: tls: failed to verify certificate: x509: certificate has expired or is not yet valid: 

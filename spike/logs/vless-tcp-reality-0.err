@@ -1,0 +1,1 @@
++0100 2026-10-28 00:58:05 [31mERROR[0m [[38;5;167m1271339415[0m 10.0s] connection: open connection to www.gstatic.com:443 using outbound/vless[proxy]: lookup jp.yi-yi.xyz: (exchange4: jp.yi-yi.xyz.: context deadline exceeded | exchange6: jp.yi-yi.xyz.: context deadline exceeded)

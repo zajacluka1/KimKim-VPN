@@ -1,0 +1,1 @@
++0100 2026-10-28 00:59:48 [31mERROR[0m [[38;5;155m3871220812[0m 10.0s] connection: open connection to www.gstatic.com:443 using outbound/vless[proxy]: lookup de4.pad-sservice.lat: (exchange6: de4.pad-sservice.lat.: context deadline exceeded | exchange4: de4.pad-sservice.lat.: context deadline exceeded)
