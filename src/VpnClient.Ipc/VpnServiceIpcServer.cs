@@ -169,12 +169,16 @@ public sealed class VpnServiceIpcServer : IAsyncDisposable
                 var requestId = message.Id;
                 var command = message.Command;
                 var payload = message.Payload;
+                var sessionToken = sessionCts.Token;
+                // Always start a request already read from the pipe. Individual
+                // commands decide whether to honor session cancellation (automatic
+                // Reconnect deliberately uses the service lifetime token instead).
                 _ = Task.Run(async () =>
                 {
                     IpcEnvelope response;
                     try
                     {
-                        var result = await _handler.HandleAsync(command, payload, sessionCts.Token);
+                        var result = await _handler.HandleAsync(command, payload, sessionToken);
                         response = IpcEnvelope.Response(requestId, ok: true, payload: result);
                     }
                     catch (VpnException ex)
@@ -187,7 +191,7 @@ public sealed class VpnServiceIpcServer : IAsyncDisposable
                             errorCode: ex.Error.Code.ToString(),
                             errorMessage: ex.Error.UserMessage);
                     }
-                    catch (OperationCanceledException) when (sessionCts.Token.IsCancellationRequested)
+                    catch (OperationCanceledException) when (sessionToken.IsCancellationRequested)
                     {
                         return;
                     }
@@ -203,21 +207,32 @@ public sealed class VpnServiceIpcServer : IAsyncDisposable
 
                     try
                     {
-                        await _writeGate.WaitAsync(sessionCts.Token);
+                        await _writeGate.WaitAsync(sessionToken);
                         try
                         {
-                            await IpcProtocol.WriteAsync(pipe, response, sessionCts.Token);
+                            await IpcProtocol.WriteAsync(pipe, response, sessionToken);
                         }
                         finally
                         {
                             _writeGate.Release();
                         }
                     }
+                    catch (OperationCanceledException) when (sessionToken.IsCancellationRequested)
+                    {
+                        // The client left while its command was still running.
+                    }
                     catch (Exception writeEx) when (writeEx is IOException or ObjectDisposedException)
                     {
-                        sessionCts.Cancel();
+                        try
+                        {
+                            sessionCts.Cancel();
+                        }
+                        catch (ObjectDisposedException)
+                        {
+                            // Session cleanup already disposed the source.
+                        }
                     }
-                }, sessionCts.Token);
+                }, CancellationToken.None);
             }
         }
         finally
