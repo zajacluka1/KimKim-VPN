@@ -120,6 +120,58 @@ public class IpcRoundtripTests : IAsyncDisposable
     }
 
     [Fact]
+    public async Task Newer_service_error_event_is_not_overwritten_by_connect_command_response()
+    {
+        var handler = new CommandStateRaceHandler();
+        var server = new VpnServiceIpcServer(
+            _pipeName,
+            handler,
+            NullLogger<VpnServiceIpcServer>.Instance);
+        handler.Server = server;
+        var serverTask = Task.Run(() => server.RunAsync(_serverCts.Token));
+
+        await using var client = new VpnServiceIpcClient(_pipeName);
+        await client.ConnectAsync(TimeSpan.FromSeconds(5));
+
+        var resolver = new MapResolver();
+        resolver.Map["ref-race"] = MakeConfiguration();
+        var guiState = new VpnStateMachine();
+        using var remote = new RemoteVpnConnectionManager(client, guiState, resolver);
+
+        await remote.ConnectAsync(MakeServer("ref-race"));
+
+        Assert.Equal(VpnConnectionState.Error, guiState.Current);
+        Assert.Null(remote.CurrentServer);
+
+        _serverCts.Cancel();
+        await server.DisposeAsync();
+        await serverTask.IgnoreCancellation();
+    }
+
+    [Fact]
+    public async Task Client_session_close_notifies_service_recovery_observer()
+    {
+        var handler = new ObservingSessionHandler();
+        var server = new VpnServiceIpcServer(
+            _pipeName,
+            handler,
+            NullLogger<VpnServiceIpcServer>.Instance);
+        var serverTask = Task.Run(() => server.RunAsync(_serverCts.Token));
+
+        var client = new VpnServiceIpcClient(_pipeName);
+        await client.ConnectAsync(TimeSpan.FromSeconds(5));
+        var response = await client.SendAsync(IpcCommands.State, null, TimeSpan.FromSeconds(5));
+        Assert.True(response.Ok);
+
+        await client.DisposeAsync();
+        await handler.Disconnected.Task.WaitAsync(TimeSpan.FromSeconds(5));
+
+        _serverCts.Cancel();
+        await server.DisposeAsync();
+        await serverTask.IgnoreCancellation();
+    }
+
+    [Fact]
     public async Task Client_reconnects_after_service_restart_and_sends_new_requests()
     {
         await using var client = new VpnServiceIpcClient(_pipeName);
@@ -279,6 +331,9 @@ file sealed class ServiceSideHandler(VpnClient.Vpn.Connection.VpnConnectionManag
             case IpcCommands.State:
                 return new VpnConnectionStateDto(manager.State.Current.ToString(), manager.CurrentServer);
 
+            case IpcCommands.SetRecoveryDelegated:
+                return null;
+
             case IpcCommands.Statistics:
                 var statistics = await manager.GetConnectionStatisticsAsync(cancellationToken);
                 return statistics is null ? null : new StatisticsDto(statistics.BytesSent, statistics.BytesReceived, statistics.ConnectedAt);
@@ -308,4 +363,44 @@ file sealed class InlineHandler(Func<string, Task<object?>> handle) : IIpcReques
 {
     public Task<object?> HandleAsync(string command, JsonElement? payload, CancellationToken cancellationToken)
         => handle(command);
+}
+
+
+file sealed class CommandStateRaceHandler : IIpcRequestHandler
+{
+    public VpnServiceIpcServer Server { get; set; } = null!;
+
+    public async Task<object?> HandleAsync(string command, JsonElement? payload, CancellationToken cancellationToken)
+    {
+        switch (command)
+        {
+            case IpcCommands.SetRecoveryDelegated:
+                return null;
+            case IpcCommands.State:
+                return new VpnConnectionStateDto(VpnConnectionState.Disconnected.ToString(), null);
+            case IpcCommands.Connect:
+                await Server.PublishEventAsync(
+                    IpcEvents.State,
+                    new VpnConnectionStateDto(VpnConnectionState.Error.ToString(), null),
+                    cancellationToken);
+                return null;
+            default:
+                throw new ArgumentException($"Unexpected command: {command}");
+        }
+    }
+}
+
+file sealed class ObservingSessionHandler : IIpcRequestHandler, IIpcClientSessionObserver
+{
+    public TaskCompletionSource Disconnected { get; } =
+        new(TaskCreationOptions.RunContinuationsAsynchronously);
+
+    public Task<object?> HandleAsync(string command, JsonElement? payload, CancellationToken cancellationToken)
+        => Task.FromResult<object?>("ready");
+
+    public Task OnClientDisconnectedAsync()
+    {
+        Disconnected.TrySetResult();
+        return Task.CompletedTask;
+    }
 }
