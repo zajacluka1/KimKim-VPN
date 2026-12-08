@@ -120,6 +120,32 @@ Partner Center. Пакет не подписывается (Store подписы
 
 Нестандартный код выхода (≠0) при ошибке любого обязательного этапа.
 
+## GitHub Actions — сборка пакетов
+
+В разделе **Actions** доступны два независимых workflow:
+
+- **Build signed VM package** — создаёт `KimKimVPN-dev.msix`, сертификат
+  `KimKimVPN-dev.cer` и `INSTALL-ON-VM.txt`. Скачивайте их одним артефактом
+  `kimkimvpn-dev-msix-…`; сертификат внутри артефакта соответствует именно
+  этому MSIX и должен быть импортирован в хранилище **Trusted People** на VM.
+- **Build Microsoft Store MSIX** — создаёт неподписанный x64-пакет в формате
+  `KimKim.<...>_..._x64.msix` (имя формируется из Store-манифеста). Артефакт
+  `kimkimvpn-store-msix-…` содержит пакет, SHA-256 и заметки для Partner Center.
+  Пакет загружается в Partner Center без подписи — Microsoft Store подписывает его
+  при публикации.
+
+Оба workflow запускаются вручную через **Actions → Run workflow**, а также
+автоматически при изменениях исходников, скриптов публикации, движка или MSIX-манифестов
+в pull request и при push в `main`. Тесты остаются ответственностью workflow `ci`;
+сборки пакетов не повторяют их.
+
+В репозитории хранится только публичная часть dev-сертификата. Поэтому runner создаёт
+собственный временный сертификат при каждой сборке; используйте `.cer` из того же
+скачанного артефакта, что и `.msix`, а не копию сертификата из исходного checkout.
+Для следующей отправки в Store увеличьте `Version` в
+`spike/msix/Package.appxmanifest.store.xml` и проверьте, что `DisplayName`
+зарезервировано в Partner Center.
+
 ## Хранилище данных
 
 `%LOCALAPPDATA%\KimKimVPN\` (GUI): settings.json, cache/ (каталог + ключ
