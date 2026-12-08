@@ -1,0 +1,21 @@
+KimKim VPN ??? installing the self-signed package on a test VM
+=============================================================
+
+Files: KimKimVPN-dev.msix + KimKimVPN-dev.cer (copy both to the VM).
+
+1. Allow sideloading on the VM:
+   Settings -> Privacy & security -> For developers (Windows 10:
+   "Update & Security -> For developers") -> enable "Developer mode"
+   OR "Sideload apps".
+
+2. Install the certificate KimKimVPN-dev.cer:
+   - double-click it -> "Install Certificate...";
+   - store location: "Local Machine" (admin rights required);
+   - select "Place all certificates in the following store" ->
+     "Trusted People" -> Finish.
+
+3. Double-click KimKimVPN-dev.msix -> "Install".
+
+The package registers the KimKimVpnService (desktop6:Service, SYSTEM);
+the app detects it via named pipe and switches to service-backed mode
+automatically.
