@@ -10,9 +10,29 @@ namespace VpnClient.Vpn.Tests;
 /// <summary>Менеджер с программируемым поведением реконнекта.</summary>
 internal sealed class ScriptedConnectionManager : IVpnConnectionManager, IUserIntentAwareVpnConnectionManager
 {
+    private VpnConnectionState _state = VpnConnectionState.Connected;
+
     public VpnServer? CurrentServer { get; set; }
 
-    public VpnConnectionState State { get; set; } = VpnConnectionState.Connected;
+    // Some tests share this state with a RemoteVpnConnectionManager to reproduce
+    // the application's local/remote state-machine ownership.
+    public VpnStateMachine? SharedState { get; set; }
+
+    public VpnConnectionState State
+    {
+        get => SharedState?.Current ?? _state;
+        set
+        {
+            if (SharedState is null)
+            {
+                _state = value;
+            }
+            else
+            {
+                SharedState.Force(value);
+            }
+        }
+    }
 
     public int ReconnectCalls { get; private set; }
 
