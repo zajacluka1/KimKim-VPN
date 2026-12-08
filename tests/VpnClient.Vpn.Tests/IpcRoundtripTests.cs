@@ -61,6 +61,8 @@ public class IpcRoundtripTests : IAsyncDisposable
             () => new SingBoxRunSettings(SingBoxRunMode.Proxy, 1, 2, "s"),
             monitor);
         managerRef = manager;
+        var connectIntentCount = 0;
+        manager.ConnectRequested += (_, _) => Interlocked.Increment(ref connectIntentCount);
 
         var server = new VpnServiceIpcServer(_pipeName, new ServiceSideHandler(manager), NullLogger<VpnServiceIpcServer>.Instance);
 
@@ -88,6 +90,7 @@ public class IpcRoundtripTests : IAsyncDisposable
 
         await remote.ConnectAsync(serverRef);
         await UntilAsync(() => guiState.Current == VpnConnectionState.Connected);
+        Assert.Equal(1, connectIntentCount);
 
         // Snapshot-событие монитора службы → GUI, пока подключение активно.
         var snapshots = new List<MonitorSnapshot>();
@@ -101,6 +104,12 @@ public class IpcRoundtripTests : IAsyncDisposable
         var statistics = await remote.GetConnectionStatisticsAsync();
         Assert.NotNull(statistics);
         Assert.Equal(222, statistics!.BytesSent);
+
+        // Automatic recovery uses the distinct reconnect command and must not
+        // be treated as a fresh user Connect intent by the service.
+        await remote.ReconnectAsync(serverRef);
+        await UntilAsync(() => guiState.Current == VpnConnectionState.Connected);
+        Assert.Equal(1, connectIntentCount);
 
         // Служба сама шлёт события при смене состояния GUI-стороны.
         await remote.DisconnectAsync();
