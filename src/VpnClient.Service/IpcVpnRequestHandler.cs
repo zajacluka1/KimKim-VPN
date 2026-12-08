@@ -12,15 +12,18 @@ public sealed class IpcVpnRequestHandler : IIpcRequestHandler, IIpcClientSession
     private readonly VpnConnectionManager _manager;
     private readonly PushedConfigurationResolver _resolver;
     private readonly VpnReconnectCoordinator _reconnectCoordinator;
+    private readonly CancellationToken _serviceLifetimeToken;
 
     public IpcVpnRequestHandler(
         VpnConnectionManager manager,
         PushedConfigurationResolver resolver,
-        VpnReconnectCoordinator reconnectCoordinator)
+        VpnReconnectCoordinator reconnectCoordinator,
+        CancellationToken serviceLifetimeToken)
     {
         _manager = manager;
         _resolver = resolver;
         _reconnectCoordinator = reconnectCoordinator;
+        _serviceLifetimeToken = serviceLifetimeToken;
     }
 
     public Task OnClientDisconnectedAsync()
@@ -38,7 +41,10 @@ public sealed class IpcVpnRequestHandler : IIpcRequestHandler, IIpcClientSession
                 _resolver.Put(request.Server.ConfigurationReference, request.Configuration);
                 if (command == IpcCommands.Reconnect)
                 {
-                    await _manager.ReconnectAsync(request.Server, cancellationToken);
+                    // A GUI pipe can disappear while recovery is running. Keep the
+                    // service-owned tunnel operation alive; only service shutdown
+                    // should cancel it, and the session observer will restore recovery.
+                    await _manager.ReconnectAsync(request.Server, _serviceLifetimeToken);
                 }
                 else
                 {
