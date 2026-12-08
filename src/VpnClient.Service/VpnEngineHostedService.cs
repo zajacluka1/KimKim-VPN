@@ -80,13 +80,25 @@ public sealed class VpnEngineHostedService : BackgroundService
                 message => _logger.LogInformation("{Message}", message)));
         managerRef = manager;
 
-        // The GUI owns reconnect orchestration through ConnectionManagerRouter.
-        // Report confirmed service-side link loss so the GUI coordinator can retry
-        // through the same gate and select an alternate server from its catalog.
-        monitor.ConnectionLost += (_, _) => state.Force(VpnConnectionState.Error);
-        adapter.UnexpectedExit += (_, _) => state.Force(VpnConnectionState.Error);
+        // The service is the recovery owner by default and while no GUI session
+        // owns the active remote backend. The GUI can temporarily claim ownership
+        // after a successful router handover; session close restores service recovery.
+        var reconnectCoordinator = new VpnReconnectCoordinator(
+            manager,
+            nextServerProvider: () => null,
+            _loggerFactory.CreateLogger<VpnReconnectCoordinator>());
+        monitor.ConnectionLost += (_, _) =>
+        {
+            state.Force(VpnConnectionState.Error);
+            reconnectCoordinator.OnLinkLost();
+        };
+        adapter.UnexpectedExit += (_, _) =>
+        {
+            state.Force(VpnConnectionState.Error);
+            reconnectCoordinator.OnLinkLost();
+        };
 
-        var handler = new IpcVpnRequestHandler(manager, resolver);
+        var handler = new IpcVpnRequestHandler(manager, resolver, reconnectCoordinator);
 
         // ACL pipe пускает всех Authenticated Users: команды под SYSTEM принимает только наш GUI —
         // образ процесса клиента обязан лежать в каталоге пакета.
@@ -117,6 +129,7 @@ public sealed class VpnEngineHostedService : BackgroundService
         {
             _logger.LogInformation("KimKim VPN service stopping");
             await manager.DisconnectAsync(CancellationToken.None);
+            reconnectCoordinator.Dispose();
             adapter.Dispose();
             monitor.Dispose();
         }
