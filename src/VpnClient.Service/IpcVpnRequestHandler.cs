@@ -36,7 +36,7 @@ public sealed class IpcVpnRequestHandler : IIpcRequestHandler
                 return null;
 
             case IpcCommands.State:
-                return _manager.State.Current.ToString();
+                return new VpnConnectionStateDto(_manager.State.Current.ToString(), _manager.CurrentServer);
 
             case IpcCommands.Statistics:
                 var statistics = await _manager.GetConnectionStatisticsAsync(cancellationToken);
