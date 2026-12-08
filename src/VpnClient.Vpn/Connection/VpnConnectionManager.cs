@@ -15,7 +15,7 @@ namespace VpnClient.Vpn.Connection;
 /// серверов (disconnect → connect). Монитор запускается на время подключения
 /// и даёт статистику/верификацию туннеля.
 /// </summary>
-public sealed class VpnConnectionManager : IVpnConnectionManager, IDisposable
+public sealed class VpnConnectionManager : IVpnConnectionManager, IUserIntentAwareVpnConnectionManager, IDisposable
 {
     private static readonly TimeSpan[] VerifyRetryDelays =
     [
@@ -51,6 +51,12 @@ public sealed class VpnConnectionManager : IVpnConnectionManager, IDisposable
         _tunnelVerifier = tunnelVerifier;
     }
 
+    /// <summary>Публикуется до ожидания gate, чтобы отменить фоновый retry вовремя.</summary>
+    public event EventHandler? ConnectRequested;
+
+    /// <summary>Публикуется до ожидания gate, чтобы ручное отключение имело приоритет над retry.</summary>
+    public event EventHandler? DisconnectRequested;
+
     public VpnServer? CurrentServer { get; private set; }
 
     /// <summary>Настройки фактического запуска движка — источник для монитора.</summary>
@@ -60,6 +66,7 @@ public sealed class VpnConnectionManager : IVpnConnectionManager, IDisposable
 
     public async Task ConnectAsync(VpnServer server, CancellationToken cancellationToken = default)
     {
+        ConnectRequested?.Invoke(this, EventArgs.Empty);
         await _gate.WaitAsync(cancellationToken);
         try
         {
@@ -79,6 +86,9 @@ public sealed class VpnConnectionManager : IVpnConnectionManager, IDisposable
 
     public async Task DisconnectAsync(CancellationToken cancellationToken = default)
     {
+        // Важно: событие до WaitAsync. Если автопереподключение уже ждёт gate,
+        // его токен будет отменён и ручной Disconnect не окажется за ним в очереди.
+        DisconnectRequested?.Invoke(this, EventArgs.Empty);
         await _gate.WaitAsync(cancellationToken);
         try
         {

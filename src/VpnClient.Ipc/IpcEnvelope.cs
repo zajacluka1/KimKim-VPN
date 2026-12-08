@@ -1,5 +1,6 @@
 using System.Text.Json;
 using System.Text.Json.Serialization;
+using VpnClient.Core.Models;
 
 namespace VpnClient.Ipc;
 
@@ -7,9 +8,11 @@ namespace VpnClient.Ipc;
 public static class IpcCommands
 {
     public const string Connect = "connect";
+    public const string Reconnect = "reconnect";
     public const string Disconnect = "disconnect";
     public const string State = "state";
     public const string Statistics = "statistics";
+    public const string SetRecoveryDelegated = "set-recovery-delegated";
 }
 
 /// <summary>События служба → GUI.</summary>
@@ -87,3 +90,14 @@ public sealed class IpcEnvelope
         return JsonSerializer.SerializeToElement(payload);
     }
 }
+
+
+/// <summary>Авторитетное состояние службы и сервер, который удерживает её туннель.</summary>
+public sealed record VpnConnectionStateDto(
+    [property: JsonPropertyName("state")] string State,
+    [property: JsonPropertyName("currentServer")] VpnServer? CurrentServer);
+
+
+/// <summary>Указывает, что GUI принял управление восстановлением служебного туннеля.</summary>
+public sealed record RecoveryDelegationDto(
+    [property: JsonPropertyName("guiOwnsRecovery")] bool GuiOwnsRecovery);
