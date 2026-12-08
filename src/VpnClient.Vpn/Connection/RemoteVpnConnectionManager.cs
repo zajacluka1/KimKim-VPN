@@ -18,10 +18,12 @@ public sealed class RemoteVpnConnectionManager : IVpnConnectionManager, IConnect
     private readonly IConfigurationResolver _resolver;
     private readonly TimeSpan _requestTimeout;
     private readonly SemaphoreSlim _syncGate = new(1, 1);
+    private readonly SemaphoreSlim _ownershipGate = new(1, 1);
     // Serializes service-state updates with activation and publication. Without this
     // lock SetActive could publish an old snapshot after a newer IPC state event.
     private readonly object _stateSync = new();
     private int _syncedGeneration = -1;
+    private int _delegatedGeneration = -1;
     private VpnConnectionState _serviceState = VpnConnectionState.Disconnected;
     private bool _hasServiceState;
     private int _active = 1;
@@ -67,6 +69,7 @@ public sealed class RemoteVpnConnectionManager : IVpnConnectionManager, IConnect
 
     public void SetActive(bool active)
     {
+        var wasActive = Volatile.Read(ref _active) != 0;
         lock (_stateSync)
         {
             Volatile.Write(ref _active, active ? 1 : 0);
@@ -74,10 +77,8 @@ public sealed class RemoteVpnConnectionManager : IVpnConnectionManager, IConnect
             {
                 // Force an authoritative query before a future handover.
                 _syncedGeneration = -1;
-                return;
             }
-
-            if (!_client.IsConnected)
+            else if (!_client.IsConnected)
             {
                 _syncedGeneration = -1;
                 if (_hasServiceState)
@@ -86,17 +87,27 @@ public sealed class RemoteVpnConnectionManager : IVpnConnectionManager, IConnect
                     _stateRevision++;
                     PublishStateLocked(VpnConnectionState.Error);
                 }
-
-                return;
             }
-
-            // ResynchronizeAsync may have fetched an active service tunnel while this
-            // manager was deferred. Publish the latest cached state only after commit.
-            if (_hasServiceState)
+            else if (_hasServiceState)
             {
+                // ResynchronizeAsync may have fetched an active service tunnel while
+                // this manager was deferred. Publish only after router commit.
                 PublishStateLocked(_serviceState);
             }
         }
+
+        if (!active && wasActive && _client.IsConnected
+            && Volatile.Read(ref _delegatedGeneration) == _client.ConnectionGeneration)
+        {
+            _ = ReleaseRecoveryOwnershipAsync();
+        }
+    }
+
+    /// <summary>Claims recovery for this GUI after the router has confirmed handover.</summary>
+    public async Task ClaimRecoveryOwnershipAsync(CancellationToken cancellationToken = default)
+    {
+        await _client.EnsureConnectedAsync(IpcConnectTimeout, cancellationToken).ConfigureAwait(false);
+        await SetRecoveryDelegationCoreAsync(guiOwnsRecovery: true, cancellationToken).ConfigureAwait(false);
     }
 
     public async Task ConnectAsync(VpnServer server, CancellationToken cancellationToken = default)
@@ -110,17 +121,20 @@ public sealed class RemoteVpnConnectionManager : IVpnConnectionManager, IConnect
                 isRetryable: false));
         }
 
-        var response = await SendAsync(IpcCommands.Connect, new ConnectRequestDto(server, configuration), cancellationToken)
-            .ConfigureAwait(false);
+        var (response, revision) = await SendCommandWithRevisionAsync(
+            IpcCommands.Connect,
+            new ConnectRequestDto(server, configuration),
+            cancellationToken).ConfigureAwait(false);
         EnsureOk(response);
-        SetServiceStateFromCommand(VpnConnectionState.Connected, server);
+        SetServiceStateFromCommand(VpnConnectionState.Connected, server, revision);
     }
 
     public async Task DisconnectAsync(CancellationToken cancellationToken = default)
     {
-        var response = await SendAsync(IpcCommands.Disconnect, null, cancellationToken).ConfigureAwait(false);
+        var (response, revision) = await SendCommandWithRevisionAsync(
+            IpcCommands.Disconnect, null, cancellationToken).ConfigureAwait(false);
         EnsureOk(response);
-        SetServiceStateFromCommand(VpnConnectionState.Disconnected, null);
+        SetServiceStateFromCommand(VpnConnectionState.Disconnected, null, revision);
     }
 
     public Task ReconnectAsync(VpnServer server, CancellationToken cancellationToken = default)
@@ -130,6 +144,7 @@ public sealed class RemoteVpnConnectionManager : IVpnConnectionManager, IConnect
     public async Task ResynchronizeAsync(CancellationToken cancellationToken = default)
     {
         await _client.EnsureConnectedAsync(IpcConnectTimeout, cancellationToken).ConfigureAwait(false);
+        await EnsureRecoveryOwnershipIfActiveAsync(cancellationToken).ConfigureAwait(false);
         await SynchronizeStateAsync(cancellationToken).ConfigureAwait(false);
     }
 
@@ -158,8 +173,7 @@ public sealed class RemoteVpnConnectionManager : IVpnConnectionManager, IConnect
     {
         try
         {
-            await _client.EnsureConnectedAsync(IpcConnectTimeout, cancellationToken).ConfigureAwait(false);
-            await SynchronizeStateAsync(cancellationToken).ConfigureAwait(false);
+            await PrepareRequestAsync(cancellationToken).ConfigureAwait(false);
             return await _client.SendAsync(command, payload, _requestTimeout, cancellationToken).ConfigureAwait(false);
         }
         catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
@@ -168,13 +182,103 @@ public sealed class RemoteVpnConnectionManager : IVpnConnectionManager, IConnect
         }
         catch (Exception ex) when (ex is IOException or TimeoutException or ObjectDisposedException or TaskCanceledException)
         {
-            throw new VpnException(new VpnError(
-                VpnErrorCode.EngineUnavailable,
-                "VPN service is unavailable",
-                $"IPC transport failure while executing '{command}': {ex.Message}",
-                isRetryable: true), ex);
+            throw ToTransportException(command, ex);
         }
     }
+
+    private async Task<(IpcEnvelope Response, long Revision)> SendCommandWithRevisionAsync(
+        string command,
+        object? payload,
+        CancellationToken cancellationToken)
+    {
+        try
+        {
+            await PrepareRequestAsync(cancellationToken).ConfigureAwait(false);
+            long revision;
+            lock (_stateSync)
+            {
+                revision = _stateRevision;
+            }
+
+            var response = await _client.SendAsync(command, payload, _requestTimeout, cancellationToken)
+                .ConfigureAwait(false);
+            return (response, revision);
+        }
+        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+        {
+            throw;
+        }
+        catch (Exception ex) when (ex is IOException or TimeoutException or ObjectDisposedException or TaskCanceledException)
+        {
+            throw ToTransportException(command, ex);
+        }
+    }
+
+    private async Task PrepareRequestAsync(CancellationToken cancellationToken)
+    {
+        await _client.EnsureConnectedAsync(IpcConnectTimeout, cancellationToken).ConfigureAwait(false);
+        await EnsureRecoveryOwnershipIfActiveAsync(cancellationToken).ConfigureAwait(false);
+        await SynchronizeStateAsync(cancellationToken).ConfigureAwait(false);
+    }
+
+    private async Task EnsureRecoveryOwnershipIfActiveAsync(CancellationToken cancellationToken)
+    {
+        if (Volatile.Read(ref _active) == 0)
+        {
+            return;
+        }
+
+        await SetRecoveryDelegationCoreAsync(guiOwnsRecovery: true, cancellationToken).ConfigureAwait(false);
+    }
+
+    private async Task SetRecoveryDelegationCoreAsync(bool guiOwnsRecovery, CancellationToken cancellationToken)
+    {
+        await _ownershipGate.WaitAsync(cancellationToken).ConfigureAwait(false);
+        try
+        {
+            var generation = _client.ConnectionGeneration;
+            if (guiOwnsRecovery && Volatile.Read(ref _delegatedGeneration) == generation)
+            {
+                return;
+            }
+
+            var response = await _client.SendAsync(
+                IpcCommands.SetRecoveryDelegated,
+                new RecoveryDelegationDto(guiOwnsRecovery),
+                _requestTimeout,
+                cancellationToken).ConfigureAwait(false);
+            EnsureOk(response);
+            Volatile.Write(ref _delegatedGeneration,
+                guiOwnsRecovery && _client.ConnectionGeneration == generation ? generation : -1);
+        }
+        finally
+        {
+            _ownershipGate.Release();
+        }
+    }
+
+    private async Task ReleaseRecoveryOwnershipAsync()
+    {
+        try
+        {
+            if (_client.IsConnected)
+            {
+                await SetRecoveryDelegationCoreAsync(guiOwnsRecovery: false, CancellationToken.None)
+                    .ConfigureAwait(false);
+            }
+        }
+        catch (Exception)
+        {
+            // Closing the IPC session also restores service ownership.
+        }
+    }
+
+    private static VpnException ToTransportException(string command, Exception ex)
+        => new(new VpnError(
+            VpnErrorCode.EngineUnavailable,
+            "VPN service is unavailable",
+            $"IPC transport failure while executing '{command}': {ex.Message}",
+            isRetryable: true), ex);
 
     private async Task SynchronizeStateAsync(CancellationToken cancellationToken)
     {
@@ -248,6 +352,7 @@ public sealed class RemoteVpnConnectionManager : IVpnConnectionManager, IConnect
         lock (_stateSync)
         {
             _syncedGeneration = -1;
+            Volatile.Write(ref _delegatedGeneration, -1);
             if (_disposed == 0)
             {
                 _serviceState = VpnConnectionState.Error;
@@ -303,10 +408,18 @@ public sealed class RemoteVpnConnectionManager : IVpnConnectionManager, IConnect
         PublishStateLocked(parsed.State);
     }
 
-    private void SetServiceStateFromCommand(VpnConnectionState state, VpnServer? server)
+    private void SetServiceStateFromCommand(VpnConnectionState state, VpnServer? server, long expectedRevision)
     {
         lock (_stateSync)
         {
+            // A service event received after the command started is authoritative.
+            // Never replace a newer Error/Disconnected event with the command's
+            // nominal success result.
+            if (_stateRevision != expectedRevision)
+            {
+                return;
+            }
+
             _serviceState = state;
             _hasServiceState = true;
             _currentServer = server;
@@ -375,6 +488,7 @@ public sealed class RemoteVpnConnectionManager : IVpnConnectionManager, IConnect
         _client.EventReceived -= OnEventReceived;
         _client.Disconnected -= OnDisconnected;
         _syncGate.Dispose();
+        _ownershipGate.Dispose();
         _ = _client.DisposeAsync();
     }
 }
