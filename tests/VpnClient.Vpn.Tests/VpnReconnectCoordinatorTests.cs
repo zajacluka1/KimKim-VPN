@@ -9,7 +9,7 @@ using VpnClient.Vpn.Connection;
 namespace VpnClient.Vpn.Tests;
 
 /// <summary>Менеджер с программируемым поведением реконнекта.</summary>
-internal sealed class ScriptedConnectionManager : IVpnConnectionManager, IUserIntentAwareVpnConnectionManager
+internal sealed class ScriptedConnectionManager : IVpnConnectionManager, IUserIntentAwareVpnConnectionManager, IConnectionManagerActivation, IDisposable
 {
     private VpnConnectionState _state = VpnConnectionState.Connected;
 
@@ -42,6 +42,14 @@ internal sealed class ScriptedConnectionManager : IVpnConnectionManager, IUserIn
     public List<VpnServer> ReconnectedWith { get; } = [];
 
     public int DisconnectCalls { get; private set; }
+
+    public int DisposeCalls { get; private set; }
+
+    public bool IsActive { get; private set; } = true;
+
+    public void SetActive(bool active) => IsActive = active;
+
+    public void Dispose() => DisposeCalls++;
 
     /// <summary>Сколько первых вызовов ReconnectAsync завершаются ошибкой.</summary>
     public int FailFirst { get; set; }
@@ -224,6 +232,30 @@ public class VpnReconnectCoordinatorTests : IDisposable
             manager.ReconnectedWith,
             first => Assert.Equal(original.Id, first.Id),
             second => Assert.Equal(alternative.Id, second.Id));
+    }
+
+    [Fact]
+    public async Task Resumes_recovery_after_service_ownership_is_released()
+    {
+        var manager = new ScriptedConnectionManager
+        {
+            CurrentServer = MakeServer(),
+            State = VpnConnectionState.Error,
+        };
+        using var coordinator = new VpnReconnectCoordinator(
+            manager,
+            nextServerProvider: () => null,
+            NullLogger<VpnReconnectCoordinator>.Instance,
+            backoffOverride: [TimeSpan.FromMilliseconds(10)]);
+
+        await coordinator.SetEnabledAsync(false);
+        coordinator.OnLinkLost();
+        await Task.Delay(100);
+        Assert.Equal(0, manager.ReconnectCalls);
+
+        await coordinator.SetEnabledAsync(true);
+        await UntilAsync(() => manager.ReconnectCalls == 1
+            && manager.State == VpnConnectionState.Connected);
     }
 
     [Fact]
