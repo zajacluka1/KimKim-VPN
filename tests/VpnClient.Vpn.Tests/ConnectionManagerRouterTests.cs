@@ -27,6 +27,27 @@ public class ConnectionManagerRouterTests
     }
 
     [Fact]
+    public async Task Replacing_backend_disposes_old_deferred_manager_and_clears_its_reference()
+    {
+        var local = new ScriptedConnectionManager { State = VpnConnectionState.Disconnected };
+        var staleDeferred = new ScriptedConnectionManager { State = VpnConnectionState.Disconnected };
+        var replacement = new ScriptedConnectionManager { State = VpnConnectionState.Disconnected };
+        var router = new ConnectionManagerRouter(local);
+
+        router.DeferUpgrade(staleDeferred);
+        Assert.False(staleDeferred.IsActive);
+
+        Assert.True(await router.TryUpgradeAsync(replacement));
+        Assert.Same(replacement, router.Current);
+        Assert.Equal(1, staleDeferred.DisposeCalls);
+        Assert.False(staleDeferred.IsActive);
+
+        await router.DisconnectAsync();
+        Assert.Equal(0, staleDeferred.DisconnectCalls);
+        Assert.Equal(1, replacement.DisconnectCalls);
+    }
+
+    [Fact]
     public async Task Upgrade_deferred_while_connected_applies_on_disconnect()
     {
         var local = new ScriptedConnectionManager();
@@ -107,6 +128,16 @@ public class ConnectionManagerRouterTests
                     payload: new VpnConnectionStateDto(
                         VpnConnectionState.Connected.ToString(),
                         MakeServer("service-active"))),
+                CancellationToken.None);
+
+            var ownershipRequest = await IpcProtocol.ReadAsync(pipeServer, CancellationToken.None);
+            Assert.NotNull(ownershipRequest);
+            Assert.Equal(IpcCommands.SetRecoveryDelegated, ownershipRequest.Command);
+            var ownership = ownershipRequest.Payload!.Value.Deserialize<RecoveryDelegationDto>();
+            Assert.True(ownership!.GuiOwnsRecovery);
+            await IpcProtocol.WriteAsync(
+                pipeServer,
+                IpcEnvelope.Response(ownershipRequest.Id!, ok: true),
                 CancellationToken.None);
             await keepServerOpen.Task;
         });
