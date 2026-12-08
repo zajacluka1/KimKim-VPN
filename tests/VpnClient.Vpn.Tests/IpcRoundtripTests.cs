@@ -66,7 +66,10 @@ public class IpcRoundtripTests : IAsyncDisposable
 
         // Связка как в VpnEngineHostedService: события менеджера/монитора → GUI.
         state.StateChanged += async (_, newState) =>
-            await server.PublishEventAsync(IpcEvents.State, newState.ToString(), CancellationToken.None);
+            await server.PublishEventAsync(
+                IpcEvents.State,
+                new VpnConnectionStateDto(newState.ToString(), manager.CurrentServer),
+                CancellationToken.None);
         monitor.Snapshot += async (_, snapshot) =>
             await server.PublishEventAsync(IpcEvents.Snapshot, snapshot, CancellationToken.None);
 
@@ -106,7 +109,9 @@ public class IpcRoundtripTests : IAsyncDisposable
         // state-команда напрямую.
         var stateResponse = await client.SendAsync(IpcCommands.State, null, TimeSpan.FromSeconds(5));
         Assert.True(stateResponse.Ok);
-        Assert.Equal("Disconnected", stateResponse.Payload?.GetString());
+        var disconnectedState = stateResponse.Payload!.Value.Deserialize<VpnConnectionStateDto>();
+        Assert.Equal(nameof(VpnConnectionState.Disconnected), disconnectedState!.State);
+        Assert.Null(disconnectedState.CurrentServer);
 
         _serverCts.Cancel();
         await server.DisposeAsync();
@@ -272,7 +277,7 @@ file sealed class ServiceSideHandler(VpnClient.Vpn.Connection.VpnConnectionManag
                 return null;
 
             case IpcCommands.State:
-                return manager.State.Current.ToString();
+                return new VpnConnectionStateDto(manager.State.Current.ToString(), manager.CurrentServer);
 
             case IpcCommands.Statistics:
                 var statistics = await manager.GetConnectionStatisticsAsync(cancellationToken);
