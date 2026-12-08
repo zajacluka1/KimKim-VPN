@@ -115,7 +115,9 @@ public sealed class VpnEngineHostedService : BackgroundService
         state.StateChanged += async (_, newState) =>
             await server.PublishEventAsync(
                 IpcEvents.State,
-                new VpnConnectionStateDto(newState.ToString(), manager.CurrentServer),
+                new VpnConnectionStateDto(
+                    newState.ToString(),
+                    manager.CurrentServer ?? reconnectCoordinator.LastRecoveryServer),
                 stoppingToken);
         monitor.Snapshot += async (_, snapshot) =>
             await server.PublishEventAsync(IpcEvents.Snapshot, snapshot, stoppingToken);
