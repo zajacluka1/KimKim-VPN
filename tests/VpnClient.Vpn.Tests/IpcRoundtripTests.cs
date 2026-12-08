@@ -318,9 +318,18 @@ file sealed class ServiceSideHandler(VpnClient.Vpn.Connection.VpnConnectionManag
         switch (command)
         {
             case IpcCommands.Connect:
+            case IpcCommands.Reconnect:
             {
                 var request = payload!.Value.Deserialize<ConnectRequestDto>()!;
-                await manager.ConnectAsync(request.Server, cancellationToken);
+                if (command == IpcCommands.Reconnect)
+                {
+                    await manager.ReconnectAsync(request.Server, cancellationToken);
+                }
+                else
+                {
+                    await manager.ConnectAsync(request.Server, cancellationToken);
+                }
+
                 return null;
             }
 
