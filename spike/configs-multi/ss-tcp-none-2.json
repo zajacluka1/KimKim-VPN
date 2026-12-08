@@ -1,0 +1,31 @@
+{
+  "log": {
+    "level": "warn",
+    "timestamp": true
+  },
+  "inbounds": [
+    {
+      "type": "mixed",
+      "tag": "in",
+      "listen": "127.0.0.1",
+      "listen_port": 23334
+    }
+  ],
+  "outbounds": [
+    {
+      "type": "shadowsocks",
+      "server": "us.betterandbetter.cloud",
+      "server_port": 8443,
+      "method": "chacha20-ietf-poly1305",
+      "password": "BetterProxy2026!",
+      "tag": "proxy"
+    },
+    {
+      "type": "direct",
+      "tag": "direct"
+    }
+  ],
+  "route": {
+    "final": "proxy"
+  }
+}

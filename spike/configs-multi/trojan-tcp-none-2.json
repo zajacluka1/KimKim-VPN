@@ -1,0 +1,34 @@
+{
+  "log": {
+    "level": "warn",
+    "timestamp": true
+  },
+  "inbounds": [
+    {
+      "type": "mixed",
+      "tag": "in",
+      "listen": "127.0.0.1",
+      "listen_port": 23334
+    }
+  ],
+  "outbounds": [
+    {
+      "type": "trojan",
+      "server": "45.32.135.70",
+      "server_port": 9213,
+      "password": "WCwRcLxlKIeyXKHkppTmQIGXeRfIYYmE",
+      "tls": {
+        "enabled": true,
+        "server_name": "hotspot-unlimited.com"
+      },
+      "tag": "proxy"
+    },
+    {
+      "type": "direct",
+      "tag": "direct"
+    }
+  ],
+  "route": {
+    "final": "proxy"
+  }
+}

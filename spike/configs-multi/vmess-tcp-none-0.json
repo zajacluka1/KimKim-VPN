@@ -1,0 +1,32 @@
+{
+  "log": {
+    "level": "warn",
+    "timestamp": true
+  },
+  "inbounds": [
+    {
+      "type": "mixed",
+      "tag": "in",
+      "listen": "127.0.0.1",
+      "listen_port": 23334
+    }
+  ],
+  "outbounds": [
+    {
+      "type": "vmess",
+      "server": "turknew.net-flowa.com",
+      "server_port": 80,
+      "uuid": "cd96479e-9c39-4a7f-ba0c-806a83af19ca",
+      "security": "auto",
+      "alter_id": 0,
+      "tag": "proxy"
+    },
+    {
+      "type": "direct",
+      "tag": "direct"
+    }
+  ],
+  "route": {
+    "final": "proxy"
+  }
+}
