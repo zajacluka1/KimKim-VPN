@@ -419,7 +419,10 @@ public sealed class VpnReconnectCoordinator : IDisposable
             }
 
             _logger.LogError("Reconnect attempts exhausted ({Max}); next retry round in 60 seconds", _maxAttempts);
-            await Task.Delay(TimeSpan.FromSeconds(60), cancellationToken).ConfigureAwait(false);
+            if (!await WaitForBackoffOrHandoffAsync(TimeSpan.FromSeconds(60), cancellationToken).ConfigureAwait(false))
+            {
+                return false;
+            }
         }
 
         return false;
