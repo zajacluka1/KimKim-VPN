@@ -173,6 +173,16 @@ public sealed class VpnReconnectCoordinator : IDisposable
         }
 
         var state = await _manager.GetConnectionStateAsync(cancellationToken).ConfigureAwait(false);
+        while (state is VpnConnectionState.Preparing
+            or VpnConnectionState.Connecting
+            or VpnConnectionState.Disconnecting)
+        {
+            // A GUI-owned Reconnect command may still be running with the
+            // service lifetime token after its IPC session has closed.
+            await Task.Delay(TimeSpan.FromMilliseconds(100), cancellationToken).ConfigureAwait(false);
+            state = await _manager.GetConnectionStateAsync(cancellationToken).ConfigureAwait(false);
+        }
+
         var pendingSignal = Volatile.Read(ref _signalPending) != 0;
         if (state == VpnConnectionState.Connected)
         {
@@ -344,11 +354,6 @@ public sealed class VpnReconnectCoordinator : IDisposable
                 }
 
                 var connectionState = await _manager.GetConnectionStateAsync(cancellationToken).ConfigureAwait(false);
-                if (connectionState == VpnConnectionState.Connected)
-                {
-                    return true; // Another owner may have restored the tunnel meanwhile.
-                }
-
                 if (connectionState == VpnConnectionState.Disconnected
                     && (Volatile.Read(ref _userDisconnected) != 0
                         || (_manager.CurrentServer ?? GetLastRecoveryServer()) is null))
