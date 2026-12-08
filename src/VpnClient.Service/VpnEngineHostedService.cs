@@ -98,7 +98,7 @@ public sealed class VpnEngineHostedService : BackgroundService
             reconnectCoordinator.OnLinkLost();
         };
 
-        var handler = new IpcVpnRequestHandler(manager, resolver, reconnectCoordinator);
+        var handler = new IpcVpnRequestHandler(manager, resolver, reconnectCoordinator, stoppingToken);
 
         // ACL pipe пускает всех Authenticated Users: команды под SYSTEM принимает только наш GUI —
         // образ процесса клиента обязан лежать в каталоге пакета.
