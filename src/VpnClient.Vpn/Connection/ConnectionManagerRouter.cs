@@ -14,7 +14,7 @@ public interface IConnectionManagerActivation
 /// стеком и прозрачно перейти на службу, когда IPC-канал подтвердится.
 /// Смена активного менеджера — только в состоянии Disconnected/Error.
 /// </summary>
-public sealed class ConnectionManagerRouter : IVpnConnectionManager
+public sealed class ConnectionManagerRouter : IVpnConnectionManager, IUserIntentAwareVpnConnectionManager
 {
     private readonly object _gate = new();
     // Все операции, способные менять туннель или выбранный backend, проходят
@@ -25,6 +25,9 @@ public sealed class ConnectionManagerRouter : IVpnConnectionManager
     private IVpnConnectionManager? _deferred;
 
     public ConnectionManagerRouter(IVpnConnectionManager fallback) => _current = fallback;
+
+    public event EventHandler? ConnectRequested;
+    public event EventHandler? DisconnectRequested;
 
     public IVpnConnectionManager Current
     {
@@ -125,6 +128,9 @@ public sealed class ConnectionManagerRouter : IVpnConnectionManager
 
     public async Task ConnectAsync(VpnServer server, CancellationToken cancellationToken = default)
     {
+        // Publish intent before waiting for the router gate so it can cancel an
+        // automatic reconnect that is currently holding the underlying manager.
+        ConnectRequested?.Invoke(this, EventArgs.Empty);
         await _operationGate.WaitAsync(cancellationToken).ConfigureAwait(false);
         try
         {
@@ -138,6 +144,9 @@ public sealed class ConnectionManagerRouter : IVpnConnectionManager
 
     public async Task DisconnectAsync(CancellationToken cancellationToken = default)
     {
+        // Manual disconnect has priority over automatic recovery, even when it
+        // arrives while the recovery operation is waiting for the manager gate.
+        DisconnectRequested?.Invoke(this, EventArgs.Empty);
         await _operationGate.WaitAsync(cancellationToken).ConfigureAwait(false);
         try
         {
