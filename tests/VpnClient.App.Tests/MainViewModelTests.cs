@@ -144,6 +144,38 @@ public class MainViewModelTests : ViewModelTestBase
     }
 
     [Fact]
+    public async Task Rapid_connect_clicks_start_only_one_connection_attempt()
+    {
+        _catalog.Countries["de"] = [TestServers.Make("only", latencyMs: 10)];
+        await InitializeAsync();
+        _vpn.ConnectDelay = TimeSpan.FromMilliseconds(200);
+
+        _viewModel.ConnectCommand.Execute(null);
+        _viewModel.ConnectCommand.Execute(null);
+
+        await UntilAsync(() => _vpn.ConnectedWith.Count == 1);
+        Assert.Single(_vpn.ConnectAttempts);
+    }
+
+    [Fact]
+    public async Task Country_source_failure_keeps_last_successful_server_list()
+    {
+        _catalog.Countries["de"] = [TestServers.Make("de-node", latencyMs: 10)];
+        await InitializeAsync();
+
+        var cachedUsServers = new[] { TestServers.Make("us-cached", countryCode: "us", latencyMs: 20) };
+        _viewModel.UpdateCountryServers("us", cachedUsServers);
+        _catalog.FailingCountries.Add("us");
+
+        _viewModel.SelectedCountry = _viewModel.Countries.Single(country => country.Code == "us");
+        await UntilAsync(() => _viewModel.Servers.Any(server => server.Id == "us-cached"));
+
+        Assert.Single(_viewModel.Servers);
+        Assert.Equal("us-cached", _viewModel.Servers[0].Id);
+        Assert.NotNull(_viewModel.Notice);
+    }
+
+    [Fact]
     public async Task Snapshot_updates_traffic_text()
     {
         await InitializeAsync();
