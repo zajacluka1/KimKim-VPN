@@ -129,7 +129,7 @@ Partner Center. Пакет не подписывается (Store подписы
   `kimkimvpn-dev-msix-…`; сертификат внутри артефакта соответствует именно
   этому MSIX и должен быть импортирован в хранилище **Trusted People** на VM.
 - **Build Microsoft Store MSIX** — создаёт неподписанный x64-пакет в формате
-  `KimKim.<...>_..._x64.msix` (имя формируется из Store-манифеста). Артефакт
+  `KimKim.KimKim-VPN_<version>_x64.msix` (имя формируется из Store-манифеста). Артефакт
   `kimkimvpn-store-msix-…` содержит пакет, SHA-256 и заметки для Partner Center.
   Пакет загружается в Partner Center без подписи — Microsoft Store подписывает его
   при публикации.
