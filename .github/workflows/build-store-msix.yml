@@ -68,19 +68,19 @@ jobs:
           "{0}  {1}" -f $hash, $package.Name |
             Set-Content "build/store/SHA256SUMS.txt" -Encoding ascii
 
-          @"
-          KimKim VPN — Microsoft Store package
-
-          Package: $($package.Name)
-          SHA-256: $hash
-
-          This MSIX is intentionally unsigned. Upload it to Partner Center;
-          Microsoft Store signs the package during submission.
-
-          Before a later submission, increment Version in
-          spike/msix/Package.appxmanifest.store.xml. The DisplayName must
-          remain one of the names reserved for this app in Partner Center.
-          "@ | Set-Content "build/store/UPLOAD-NOTES.txt" -Encoding utf8
+          @(
+            "KimKim VPN - Microsoft Store package",
+            "",
+            "Package: $($package.Name)",
+            "SHA-256: $hash",
+            "",
+            "This MSIX is intentionally unsigned. Upload it to Partner Center;",
+            "Microsoft Store signs the package during submission.",
+            "",
+            "Before a later submission, increment Version in",
+            "spike/msix/Package.appxmanifest.store.xml. DisplayName must",
+            "remain a name reserved for this app in Partner Center."
+          ) | Set-Content "build/store/UPLOAD-NOTES.txt" -Encoding utf8
 
       - name: Upload Microsoft Store package
         uses: actions/upload-artifact@v4
