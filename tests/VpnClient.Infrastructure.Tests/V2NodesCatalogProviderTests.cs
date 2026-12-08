@@ -148,7 +148,7 @@ public class V2NodesCatalogProviderTests : IDisposable
                 return FakeHttpHandler.Text($"""<input id="subscription" data-key="key={key}">""");
             }
 
-            var keyValue = System.Web.HttpUtility.ParseQueryString(request.RequestUri.Query)["key"]!;
+            var keyValue = request.RequestUri.Query.Split('=', 2)[1];
             subscriptionKeys.Add(keyValue);
             return keyValue == "oldkey"
                 ? FakeHttpHandler.Text("expired", HttpStatusCode.Forbidden)
