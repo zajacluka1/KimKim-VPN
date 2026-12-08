@@ -8,7 +8,7 @@ using VpnClient.Vpn.Connection;
 namespace VpnClient.Vpn.Tests;
 
 /// <summary>Менеджер с программируемым поведением реконнекта.</summary>
-internal sealed class ScriptedConnectionManager : IVpnConnectionManager
+internal sealed class ScriptedConnectionManager : IVpnConnectionManager, IUserIntentAwareVpnConnectionManager
 {
     public VpnServer? CurrentServer { get; set; }
 
@@ -23,8 +23,23 @@ internal sealed class ScriptedConnectionManager : IVpnConnectionManager
     /// <summary>Сколько первых вызовов ReconnectAsync завершаются ошибкой.</summary>
     public int FailFirst { get; set; }
 
+    public TaskCompletionSource? StateReadStarted { get; set; }
+
+    public TaskCompletionSource? ContinueStateRead { get; set; }
+
+    public TaskCompletionSource? ReconnectStarted { get; set; }
+
+    public bool BlockReconnectUntilCanceled { get; set; }
+
+    public bool ReconnectWasCanceled { get; private set; }
+
+    public event EventHandler? ConnectRequested;
+
+    public event EventHandler? DisconnectRequested;
+
     public Task ConnectAsync(VpnServer server, CancellationToken cancellationToken = default)
     {
+        ConnectRequested?.Invoke(this, EventArgs.Empty);
         ConnectedWith.Add(server);
         CurrentServer = server;
         State = VpnConnectionState.Connected;
@@ -33,15 +48,42 @@ internal sealed class ScriptedConnectionManager : IVpnConnectionManager
 
     public Task DisconnectAsync(CancellationToken cancellationToken = default)
     {
+        DisconnectRequested?.Invoke(this, EventArgs.Empty);
         DisconnectCalls++;
         CurrentServer = null;
         State = VpnConnectionState.Disconnected;
         return Task.CompletedTask;
     }
 
+    public void RequestManualDisconnect()
+    {
+        // Event is raised before changing state, matching VpnConnectionManager's
+        // notification-before-gate behavior.
+        DisconnectRequested?.Invoke(this, EventArgs.Empty);
+        DisconnectCalls++;
+        CurrentServer = null;
+        State = VpnConnectionState.Disconnected;
+    }
+
     public async Task ReconnectAsync(VpnServer server, CancellationToken cancellationToken = default)
     {
         ReconnectCalls++;
+        ReconnectStarted?.TrySetResult();
+
+        if (BlockReconnectUntilCanceled)
+        {
+            try
+            {
+                await Task.Delay(Timeout.Infinite, cancellationToken);
+            }
+            catch (OperationCanceledException)
+            {
+                ReconnectWasCanceled = true;
+                throw;
+            }
+        }
+
+        cancellationToken.ThrowIfCancellationRequested();
         await Task.Yield();
         if (ReconnectCalls <= FailFirst)
         {
@@ -55,8 +97,16 @@ internal sealed class ScriptedConnectionManager : IVpnConnectionManager
         State = VpnConnectionState.Connected;
     }
 
-    public Task<VpnConnectionState> GetConnectionStateAsync(CancellationToken cancellationToken = default)
-        => Task.FromResult(State);
+    public async Task<VpnConnectionState> GetConnectionStateAsync(CancellationToken cancellationToken = default)
+    {
+        StateReadStarted?.TrySetResult();
+        if (ContinueStateRead is { } release)
+        {
+            await release.Task.WaitAsync(cancellationToken);
+        }
+
+        return State;
+    }
 
     public Task<ConnectionStatistics?> GetConnectionStatisticsAsync(CancellationToken cancellationToken = default)
         => Task.FromResult<ConnectionStatistics?>(null);
@@ -103,7 +153,7 @@ public class VpnReconnectCoordinatorTests : IDisposable
 
         await UntilAsync(() => manager.ReconnectCalls >= 3);
         await Task.Delay(100);
-        Assert.Equal(3, manager.ReconnectCalls); // лимит соблюдён
+        Assert.Equal(3, manager.ReconnectCalls); // лимит соблюдён в текущем retry-раунде
     }
 
     [Fact]
@@ -120,6 +170,37 @@ public class VpnReconnectCoordinatorTests : IDisposable
         coordinator.OnLinkLost();
 
         await UntilAsync(() => manager.ReconnectCalls >= 1 && manager.CurrentServer?.Id == "auto-pick");
+    }
+
+    [Fact]
+    public async Task Manual_disconnect_cancels_in_flight_retry_and_ignores_late_link_lost_signal()
+    {
+        var manager = new ScriptedConnectionManager
+        {
+            CurrentServer = MakeServer(),
+            BlockReconnectUntilCanceled = true,
+            ReconnectStarted = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously),
+        };
+        using var coordinator = new VpnReconnectCoordinator(
+            manager,
+            nextServerProvider: () => null,
+            NullLogger<VpnReconnectCoordinator>.Instance,
+            backoffOverride: [TimeSpan.FromMilliseconds(10)]);
+
+        coordinator.OnLinkLost();
+        await manager.ReconnectStarted.Task.WaitAsync(TimeSpan.FromSeconds(5));
+
+        // Notification is emitted before the manager waits for its own operation gate.
+        manager.RequestManualDisconnect();
+        await UntilAsync(() => manager.ReconnectWasCanceled);
+
+        // A delayed monitor callback from the previous tunnel must not re-arm recovery.
+        coordinator.OnLinkLost();
+        await Task.Delay(100);
+
+        Assert.Equal(1, manager.ReconnectCalls);
+        Assert.Equal(VpnConnectionState.Disconnected, manager.State);
+        Assert.Null(manager.CurrentServer);
     }
 
     private static VpnServer MakeServer(string id = "srv") => new()
