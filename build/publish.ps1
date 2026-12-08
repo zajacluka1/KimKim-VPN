@@ -194,7 +194,7 @@ if ($Msix) {
         if ($LASTEXITCODE -ne 0) { Fail "signtool sign" }
 
         $cerPath = "build/KimKimVPN-dev.cer"
-        Export-Certificate -Cert $cert -FilePath $cerPath | Out-Null
+        Export-Certificate -Cert $cert -FilePath $cerPath -Force | Out-Null
         Write-Host "Signed: $packagePath" -ForegroundColor Green
         Write-Host "Certificate: $cerPath (import into Trusted People on the test VM)" -ForegroundColor Green
 
