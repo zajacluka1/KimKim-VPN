@@ -17,6 +17,10 @@ public interface IConnectionManagerActivation
 public sealed class ConnectionManagerRouter : IVpnConnectionManager
 {
     private readonly object _gate = new();
+    // Все операции, способные менять туннель или выбранный backend, проходят
+    // через один async gate. Иначе Connect мог бы начаться на старом backend
+    // после проверки состояния, но до commit переключения.
+    private readonly SemaphoreSlim _operationGate = new(1, 1);
     private IVpnConnectionManager _current;
     private IVpnConnectionManager? _deferred;
 
@@ -38,22 +42,40 @@ public sealed class ConnectionManagerRouter : IVpnConnectionManager
     public void DeferUpgrade(IVpnConnectionManager replacement)
     {
         IVpnConnectionManager? previous;
+        bool alreadyCurrent;
         lock (_gate)
         {
+            alreadyCurrent = ReferenceEquals(_current, replacement);
             previous = _deferred;
-            _deferred = replacement;
+            _deferred = alreadyCurrent ? null : replacement;
         }
 
-        if (!ReferenceEquals(previous, replacement))
+        if (previous is not null && !ReferenceEquals(previous, replacement))
         {
             (previous as IConnectionManagerActivation)?.SetActive(false);
             (previous as IDisposable)?.Dispose();
         }
 
-        (replacement as IConnectionManagerActivation)?.SetActive(false);
+        if (!alreadyCurrent)
+        {
+            (replacement as IConnectionManagerActivation)?.SetActive(false);
+        }
     }
 
     public async Task<bool> TryUpgradeAsync(IVpnConnectionManager replacement)
+    {
+        await _operationGate.WaitAsync().ConfigureAwait(false);
+        try
+        {
+            return await TryUpgradeCoreAsync(replacement).ConfigureAwait(false);
+        }
+        finally
+        {
+            _operationGate.Release();
+        }
+    }
+
+    private async Task<bool> TryUpgradeCoreAsync(IVpnConnectionManager replacement)
     {
         var current = Current;
         if (ReferenceEquals(current, replacement))
@@ -74,6 +96,14 @@ public sealed class ConnectionManagerRouter : IVpnConnectionManager
             await remote.ResynchronizeAsync().ConfigureAwait(false);
         }
 
+        // Re-read immediately before commit. The operation gate prevents router-driven
+        // Connect/Disconnect/Reconnect from racing this check and the backend swap.
+        state = await current.GetConnectionStateAsync().ConfigureAwait(false);
+        if (state is not (VpnConnectionState.Disconnected or VpnConnectionState.Error))
+        {
+            return false;
+        }
+
         lock (_gate)
         {
             if (!ReferenceEquals(_current, current))
@@ -82,7 +112,10 @@ public sealed class ConnectionManagerRouter : IVpnConnectionManager
             }
 
             _current = replacement;
-            _deferred = null;
+            if (ReferenceEquals(_deferred, replacement))
+            {
+                _deferred = null;
+            }
         }
 
         (current as IConnectionManagerActivation)?.SetActive(false);
@@ -90,26 +123,56 @@ public sealed class ConnectionManagerRouter : IVpnConnectionManager
         return true;
     }
 
-    public Task ConnectAsync(VpnServer server, CancellationToken cancellationToken = default)
-        => Current.ConnectAsync(server, cancellationToken);
-
-    public async Task DisconnectAsync(CancellationToken cancellationToken = default)
+    public async Task ConnectAsync(VpnServer server, CancellationToken cancellationToken = default)
     {
-        await Current.DisconnectAsync(cancellationToken).ConfigureAwait(false);
-        IVpnConnectionManager? pending;
-        lock (_gate)
+        await _operationGate.WaitAsync(cancellationToken).ConfigureAwait(false);
+        try
         {
-            pending = _deferred;
+            await Current.ConnectAsync(server, cancellationToken).ConfigureAwait(false);
         }
-
-        if (pending is not null)
+        finally
         {
-            await TryUpgradeAsync(pending).ConfigureAwait(false);
+            _operationGate.Release();
         }
     }
 
-    public Task ReconnectAsync(VpnServer server, CancellationToken cancellationToken = default)
-        => Current.ReconnectAsync(server, cancellationToken);
+    public async Task DisconnectAsync(CancellationToken cancellationToken = default)
+    {
+        await _operationGate.WaitAsync(cancellationToken).ConfigureAwait(false);
+        try
+        {
+            await Current.DisconnectAsync(cancellationToken).ConfigureAwait(false);
+
+            IVpnConnectionManager? pending;
+            lock (_gate)
+            {
+                pending = _deferred;
+            }
+
+            if (pending is not null)
+            {
+                // Already owns _operationGate; call the core method to avoid re-entry.
+                await TryUpgradeCoreAsync(pending).ConfigureAwait(false);
+            }
+        }
+        finally
+        {
+            _operationGate.Release();
+        }
+    }
+
+    public async Task ReconnectAsync(VpnServer server, CancellationToken cancellationToken = default)
+    {
+        await _operationGate.WaitAsync(cancellationToken).ConfigureAwait(false);
+        try
+        {
+            await Current.ReconnectAsync(server, cancellationToken).ConfigureAwait(false);
+        }
+        finally
+        {
+            _operationGate.Release();
+        }
+    }
 
     public Task<VpnConnectionState> GetConnectionStateAsync(CancellationToken cancellationToken = default)
         => Current.GetConnectionStateAsync(cancellationToken);
