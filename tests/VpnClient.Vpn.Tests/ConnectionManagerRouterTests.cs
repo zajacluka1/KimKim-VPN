@@ -1,5 +1,8 @@
+using System.IO.Pipes;
+using VpnClient.Core.Interfaces;
 using VpnClient.Core.Models;
 using VpnClient.Core.Services;
+using VpnClient.Ipc;
 using VpnClient.Vpn.Connection;
 
 namespace VpnClient.Vpn.Tests;
@@ -71,6 +74,71 @@ public class ConnectionManagerRouterTests
         Assert.Same(remote, router.Current);
         Assert.Single(remote.ConnectedWith);
         Assert.Empty(local.ConnectedWith);
+    }
+
+
+    [Fact]
+    public async Task Upgrade_when_service_is_already_connected_keeps_local_state_until_handover_commits()
+    {
+        var pipeName = $"kimkim-review-{Guid.NewGuid():N}";
+        using var pipeServer = new NamedPipeServerStream(
+            pipeName,
+            PipeDirection.InOut,
+            maxNumberOfServerInstances: 1,
+            PipeTransmissionMode.Byte,
+            PipeOptions.Asynchronous);
+
+        var keepServerOpen = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var serverTask = Task.Run(async () =>
+        {
+            await pipeServer.WaitForConnectionAsync();
+            var request = await IpcProtocol.ReadAsync(pipeServer, CancellationToken.None);
+            Assert.NotNull(request);
+            Assert.Equal(IpcCommands.State, request.Command);
+
+            await IpcProtocol.WriteAsync(
+                pipeServer,
+                IpcEnvelope.Response(request.Id!, ok: true, payload: VpnConnectionState.Connected.ToString()),
+                CancellationToken.None);
+            await keepServerOpen.Task;
+        });
+
+        var sharedState = new VpnStateMachine();
+        var local = new ScriptedConnectionManager { SharedState = sharedState };
+        var remote = new RemoteVpnConnectionManager(
+            new VpnServiceIpcClient(pipeName),
+            sharedState,
+            new TestConfigurationResolver());
+        remote.SetActive(false);
+
+        var router = new ConnectionManagerRouter(local);
+
+        try
+        {
+            // The service already has an active tunnel, but its inactive manager
+            // must keep that state private until the router has committed handover.
+            await remote.ResynchronizeAsync().WaitAsync(TimeSpan.FromSeconds(5));
+            Assert.Equal(VpnConnectionState.Disconnected, sharedState.Current);
+
+            Assert.True(await router.TryUpgradeAsync(remote).WaitAsync(TimeSpan.FromSeconds(5)));
+            Assert.Same(remote, router.Current);
+            Assert.Equal(VpnConnectionState.Connected, sharedState.Current);
+        }
+        finally
+        {
+            keepServerOpen.TrySetResult();
+            remote.Dispose();
+            await serverTask.WaitAsync(TimeSpan.FromSeconds(5));
+        }
+    }
+
+    private sealed class TestConfigurationResolver : IConfigurationResolver
+    {
+        public bool TryResolve(string configurationReference, out VpnServerConfiguration configuration)
+        {
+            configuration = null!;
+            return false;
+        }
     }
 
     [Fact]
