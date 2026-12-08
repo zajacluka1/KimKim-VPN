@@ -11,6 +11,7 @@ public static class IpcCommands
     public const string Disconnect = "disconnect";
     public const string State = "state";
     public const string Statistics = "statistics";
+    public const string SetRecoveryDelegated = "set-recovery-delegated";
 }
 
 /// <summary>События служба → GUI.</summary>
@@ -94,3 +95,8 @@ public sealed class IpcEnvelope
 public sealed record VpnConnectionStateDto(
     [property: JsonPropertyName("state")] string State,
     [property: JsonPropertyName("currentServer")] VpnServer? CurrentServer);
+
+
+/// <summary>Указывает, что GUI принял управление восстановлением служебного туннеля.</summary>
+public sealed record RecoveryDelegationDto(
+    [property: JsonPropertyName("guiOwnsRecovery")] bool GuiOwnsRecovery);
