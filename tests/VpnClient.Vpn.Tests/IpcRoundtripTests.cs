@@ -115,6 +115,44 @@ public class IpcRoundtripTests : IAsyncDisposable
     }
 
     [Fact]
+    public async Task Client_reconnects_after_service_restart_and_sends_new_requests()
+    {
+        await using var client = new VpnServiceIpcClient(_pipeName);
+        using var firstCts = new CancellationTokenSource();
+        var firstServer = new VpnServiceIpcServer(
+            _pipeName,
+            new InlineHandler(_ => Task.FromResult<object?>("first")),
+            NullLogger<VpnServiceIpcServer>.Instance);
+        var firstTask = Task.Run(() => firstServer.RunAsync(firstCts.Token));
+
+        await client.ConnectAsync(TimeSpan.FromSeconds(5));
+        var first = await client.SendAsync(IpcCommands.State, null, TimeSpan.FromSeconds(5));
+        Assert.True(first.Ok);
+        Assert.Equal("first", first.Payload?.GetString());
+
+        firstCts.Cancel();
+        await firstServer.DisposeAsync();
+        await firstTask.IgnoreCancellation();
+        await UntilAsync(() => !client.IsConnected);
+
+        using var secondCts = new CancellationTokenSource();
+        var secondServer = new VpnServiceIpcServer(
+            _pipeName,
+            new InlineHandler(_ => Task.FromResult<object?>("second")),
+            NullLogger<VpnServiceIpcServer>.Instance);
+        var secondTask = Task.Run(() => secondServer.RunAsync(secondCts.Token));
+
+        await client.EnsureConnectedAsync(TimeSpan.FromSeconds(5));
+        var second = await client.SendAsync(IpcCommands.State, null, TimeSpan.FromSeconds(5));
+        Assert.True(second.Ok);
+        Assert.Equal("second", second.Payload?.GetString());
+
+        secondCts.Cancel();
+        await secondServer.DisposeAsync();
+        await secondTask.IgnoreCancellation();
+    }
+
+    [Fact]
     public async Task Peer_validator_rejects_foreign_processes()
     {
         // Валидатор ждёт процессы из несуществующего каталога — наш клиент будет отброшен.
