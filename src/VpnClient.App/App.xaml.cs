@@ -381,6 +381,19 @@ public partial class App : System.Windows.Application
                 {
                     logger.LogInformation("VPN service reachable; service upgrade deferred until local tunnel disconnects");
                     router.DeferUpgrade(remote);
+
+                    // Keep the deferred backend inactive while the in-process tunnel is busy.
+                    // Retry the handover when it later disconnects or enters Error; otherwise
+                    // a failed local engine could leave the app on the fallback backend forever.
+                    while (!cancellationToken.IsCancellationRequested)
+                    {
+                        await Task.Delay(TimeSpan.FromSeconds(5), cancellationToken);
+                        if (await router.TryUpgradeAsync(remote))
+                        {
+                            logger.LogInformation("Activated service-backed connection manager after local tunnel became idle");
+                            break;
+                        }
+                    }
                 }
 
                 return;
