@@ -95,8 +95,8 @@ public sealed class V2NodesCatalogProvider : IServerCatalogProvider, IConfigurat
             var response = await SendWithRetryAsync(url, cancellationToken);
             if (response.StatusCode == System.Net.HttpStatusCode.Forbidden)
             {
-                // ВАЖНО: не вызывать RefreshInternalAsync рекурсивно — мы всё ещё
-                // удерживаем country gate. Повторный вход в тот же gate deadlock'ит.
+                // Не вызываем RefreshInternalAsync рекурсивно: этот метод уже удерживает
+                // country gate. Повторный вход в тот же gate привёл бы к deadlock.
                 response.Dispose();
                 _keyProvider.Invalidate();
                 var freshKey = await _keyProvider.GetKeyAsync(cancellationToken);
@@ -116,49 +116,49 @@ public sealed class V2NodesCatalogProvider : IServerCatalogProvider, IConfigurat
                 }
 
                 var raw = await response.Content.ReadAsStringAsync(cancellationToken);
-            if (!SubscriptionDecoder.TryDecode(raw, out var links))
-            {
-                throw new VpnException(new VpnError(
-                    VpnErrorCode.SourceUnavailable,
-                    "Server source is unavailable",
-                    $"Subscription body for '{countryCode}' is not decodable",
-                    isRetryable: true));
-            }
-
-                            var now = DateTimeOffset.UtcNow;
-            var previous = _entries.TryGetValue(countryCode, out var old) ? old : null;
-            var byReference = new Dictionary<string, VpnServer>(StringComparer.Ordinal);
-
-            foreach (var link in links)
-            {
-                if (!ShareLinkParser.TryParse(link, out var configuration, out var displayName))
+                if (!SubscriptionDecoder.TryDecode(raw, out var links))
                 {
-                    continue;
+                    throw new VpnException(new VpnError(
+                        VpnErrorCode.SourceUnavailable,
+                        "Server source is unavailable",
+                        $"Subscription body for '{countryCode}' is not decodable",
+                        isRetryable: true));
                 }
 
-                var server = ServerNormalizer.Create(countryCode, configuration, displayName, now);
-                if (byReference.ContainsKey(server.ConfigurationReference))
+                var now = DateTimeOffset.UtcNow;
+                var previous = _entries.TryGetValue(countryCode, out var old) ? old : null;
+                var byReference = new Dictionary<string, VpnServer>(StringComparer.Ordinal);
+
+                foreach (var link in links)
                 {
-                    continue; // дедуп по конфигурации, не по host:port
+                    if (!ShareLinkParser.TryParse(link, out var configuration, out var displayName))
+                    {
+                        continue;
+                    }
+
+                    var server = ServerNormalizer.Create(countryCode, configuration, displayName, now);
+                    if (byReference.ContainsKey(server.ConfigurationReference))
+                    {
+                        continue; // дедуп по конфигурации, не по host:port
+                    }
+
+                    // Здоровье из предыдущего цикла сохраняется (обновление на месте).
+                    if (previous?.Servers.FirstOrDefault(s => s.ConfigurationReference == server.ConfigurationReference) is { } existing)
+                    {
+                        server.LatencyMs = existing.LatencyMs;
+                        server.IsAvailable = existing.IsAvailable;
+                        server.LastCheckedAt = existing.LastCheckedAt;
+                        server.LastSuccessfulCheckAt = existing.LastSuccessfulCheckAt;
+                        server.ConsecutiveFailures = existing.ConsecutiveFailures;
+                    }
+
+                    byReference[server.ConfigurationReference] = server;
+                    _configurations[server.ConfigurationReference] = configuration;
                 }
 
-                // Здоровье из предыдущего цикла сохраняется (обновление на месте).
-                if (previous?.Servers.FirstOrDefault(s => s.ConfigurationReference == server.ConfigurationReference) is { } existing)
-                {
-                    server.LatencyMs = existing.LatencyMs;
-                    server.IsAvailable = existing.IsAvailable;
-                    server.LastCheckedAt = existing.LastCheckedAt;
-                    server.LastSuccessfulCheckAt = existing.LastSuccessfulCheckAt;
-                    server.ConsecutiveFailures = existing.ConsecutiveFailures;
-                }
-
-                byReference[server.ConfigurationReference] = server;
-                _configurations[server.ConfigurationReference] = configuration;
-            }
-
-            var merged = new CountryEntry(now, byReference.Values.ToList());
-            _entries[countryCode] = merged;
-            PersistSnapshot();
+                var merged = new CountryEntry(now, byReference.Values.ToList());
+                _entries[countryCode] = merged;
+                PersistSnapshot();
                 CountryUpdated?.Invoke(this, countryCode);
                 return merged.Servers;
             }
