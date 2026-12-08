@@ -45,13 +45,11 @@ public sealed class RemoteVpnConnectionManager : IVpnConnectionManager, IConnect
     public void SetActive(bool active)
     {
         Interlocked.Exchange(ref _active, active ? 1 : 0);
-        if (!active)
+        if (!active || !_client.IsConnected)
         {
-            return;
+            // Events are ignored while deferred; force an authoritative query before handover.
+            _syncedGeneration = -1;
         }
-
-        // Force a state sync on next operation after reactivation.
-        _syncedGeneration = -1;
     }
 
     public async Task ConnectAsync(VpnServer server, CancellationToken cancellationToken = default)
@@ -80,6 +78,13 @@ public sealed class RemoteVpnConnectionManager : IVpnConnectionManager, IConnect
 
     public Task ReconnectAsync(VpnServer server, CancellationToken cancellationToken = default)
         => ConnectAsync(server, cancellationToken);
+
+    /// <summary>Читает реальное состояние службы до активации удалённого менеджера.</summary>
+    public async Task ResynchronizeAsync(CancellationToken cancellationToken = default)
+    {
+        await _client.EnsureConnectedAsync(IpcConnectTimeout, cancellationToken).ConfigureAwait(false);
+        await SynchronizeStateAsync(cancellationToken).ConfigureAwait(false);
+    }
 
     public Task<VpnConnectionState> GetConnectionStateAsync(CancellationToken cancellationToken = default)
         => Task.FromResult(_localState.Current);
