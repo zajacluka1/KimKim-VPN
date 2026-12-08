@@ -7,6 +7,7 @@ using Microsoft.Extensions.Logging;
 using VpnClient.App.Services;
 using VpnClient.App.Theming;
 using VpnClient.App.ViewModels;
+using VpnClient.Core.Errors;
 using VpnClient.Core.Interfaces;
 using VpnClient.Core.Models;
 using VpnClient.Core.Services;
@@ -465,7 +466,7 @@ public partial class App : System.Windows.Application
 
                 return;
             }
-            catch (Exception ex) when (ex is TimeoutException or IOException or OperationCanceledException)
+            catch (Exception ex) when (ex is TimeoutException or IOException or VpnException or OperationCanceledException)
             {
                 if (remote is not null)
                 {
