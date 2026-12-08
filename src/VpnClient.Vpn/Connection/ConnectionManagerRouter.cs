@@ -1,3 +1,4 @@
+using System.Runtime.ExceptionServices;
 using VpnClient.Core.Interfaces;
 using VpnClient.Core.Models;
 
@@ -150,12 +151,55 @@ public sealed class ConnectionManagerRouter : IVpnConnectionManager, IUserIntent
         await _operationGate.WaitAsync(cancellationToken).ConfigureAwait(false);
         try
         {
-            await Current.DisconnectAsync(cancellationToken).ConfigureAwait(false);
-
+            IVpnConnectionManager current;
             IVpnConnectionManager? pending;
             lock (_gate)
             {
+                current = _current;
                 pending = _deferred;
+            }
+
+            Exception? pendingFailure = null;
+            if (pending is not null && !ReferenceEquals(pending, current))
+            {
+                // A deferred backend can already own a live system-service tunnel.
+                // Manual Disconnect is global user intent: stop it before handing over.
+                try
+                {
+                    await pending.DisconnectAsync(cancellationToken).ConfigureAwait(false);
+                }
+                catch (Exception ex)
+                {
+                    pendingFailure = ex;
+                }
+            }
+
+            Exception? currentFailure = null;
+            try
+            {
+                await current.DisconnectAsync(cancellationToken).ConfigureAwait(false);
+            }
+            catch (Exception ex)
+            {
+                currentFailure = ex;
+            }
+
+            // Always make a best effort to stop both backends. Do not activate the
+            // deferred one when its Disconnect failed, otherwise it may re-publish
+            // Connected immediately after the user explicitly disconnected.
+            if (pendingFailure is not null)
+            {
+                if (currentFailure is not null)
+                {
+                    pendingFailure.Data["CurrentBackendDisconnectFailure"] = currentFailure;
+                }
+
+                ExceptionDispatchInfo.Capture(pendingFailure).Throw();
+            }
+
+            if (currentFailure is not null)
+            {
+                ExceptionDispatchInfo.Capture(currentFailure).Throw();
             }
 
             if (pending is not null)
