@@ -69,7 +69,7 @@ public sealed class RemoteVpnConnectionManager : IVpnConnectionManager, IConnect
     {
         lock (_stateSync)
         {
-            _active = active ? 1 : 0;
+            Volatile.Write(ref _active, active ? 1 : 0);
             if (!active)
             {
                 // Force an authoritative query before a future handover.
