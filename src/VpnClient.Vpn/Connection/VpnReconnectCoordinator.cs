@@ -41,6 +41,7 @@ public sealed class VpnReconnectCoordinator : IDisposable
     private readonly object _recoverySync = new();
     private readonly IUserIntentAwareVpnConnectionManager? _intentSource;
     private CancellationTokenSource? _activeRecovery;
+    private VpnServer? _lastRecoveryServer;
     private int _signalPending;
     private int _userDisconnected;
     private int _enabled = 1;
@@ -222,8 +223,11 @@ public sealed class VpnReconnectCoordinator : IDisposable
     {
         // The real manager clears CurrentServer after a failed reconnect. Keep the
         // original target so later attempts do not accidentally terminate without a server.
-        var originalServer = _manager.CurrentServer;
-        var target = originalServer;
+        var target = _manager.CurrentServer ?? _lastRecoveryServer;
+        if (target is not null)
+        {
+            _lastRecoveryServer = target;
+        }
         var attemptedServerIds = new HashSet<string>(StringComparer.Ordinal);
         if (target is not null)
         {
@@ -258,11 +262,13 @@ public sealed class VpnReconnectCoordinator : IDisposable
                     }
                 }
 
-                target ??= _manager.CurrentServer;
+                target ??= _manager.CurrentServer ?? _lastRecoveryServer;
                 if (target is null)
                 {
                     return false;
                 }
+
+                _lastRecoveryServer = target;
 
                 try
                 {
