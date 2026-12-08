@@ -80,13 +80,8 @@ public sealed class VpnEngineHostedService : BackgroundService
                 message => _logger.LogInformation("{Message}", message)));
         managerRef = manager;
 
-        var coordinator = new VpnReconnectCoordinator(
-            manager,
-            nextServerProvider: () => null,
-            _loggerFactory.CreateLogger<VpnReconnectCoordinator>());
-        monitor.ConnectionLost += (_, _) => coordinator.OnLinkLost();
-        adapter.UnexpectedExit += (_, _) => coordinator.OnLinkLost();
-
+        // The GUI owns reconnect orchestration through ConnectionManagerRouter.
+        // Running another coordinator here would race the same service manager.
         var handler = new IpcVpnRequestHandler(manager, resolver);
 
         // ACL pipe пускает всех Authenticated Users: команды под SYSTEM принимает только наш GUI —
@@ -102,7 +97,10 @@ public sealed class VpnEngineHostedService : BackgroundService
             peerValidator);
 
         state.StateChanged += async (_, newState) =>
-            await server.PublishEventAsync(IpcEvents.State, newState.ToString(), stoppingToken);
+            await server.PublishEventAsync(
+                IpcEvents.State,
+                new VpnConnectionStateDto(newState.ToString(), manager.CurrentServer),
+                stoppingToken);
         monitor.Snapshot += async (_, snapshot) =>
             await server.PublishEventAsync(IpcEvents.Snapshot, snapshot, stoppingToken);
 
@@ -117,7 +115,6 @@ public sealed class VpnEngineHostedService : BackgroundService
             await manager.DisconnectAsync(CancellationToken.None);
             adapter.Dispose();
             monitor.Dispose();
-            coordinator.Dispose();
         }
     }
 }
