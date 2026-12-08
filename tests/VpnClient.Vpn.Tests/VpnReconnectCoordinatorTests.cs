@@ -259,6 +259,41 @@ public class VpnReconnectCoordinatorTests : IDisposable
     }
 
     [Fact]
+    public async Task Resumed_recovery_keeps_last_target_after_failed_attempt_clears_current_server()
+    {
+        var original = MakeServer("service-original");
+        var manager = new ScriptedConnectionManager
+        {
+            CurrentServer = original,
+            State = VpnConnectionState.Error,
+            FailFirst = 1,
+        };
+        using var coordinator = new VpnReconnectCoordinator(
+            manager,
+            nextServerProvider: () => null,
+            NullLogger<VpnReconnectCoordinator>.Instance,
+            backoffOverride:
+            [
+                TimeSpan.FromMilliseconds(10),
+                TimeSpan.FromSeconds(1),
+            ]);
+
+        coordinator.OnLinkLost();
+        await UntilAsync(() => manager.ReconnectCalls == 1
+            && manager.CurrentServer is null
+            && manager.State == VpnConnectionState.Error);
+
+        await coordinator.SetEnabledAsync(false);
+        await Task.Delay(50);
+        Assert.Equal(1, manager.ReconnectCalls);
+
+        await coordinator.SetEnabledAsync(true);
+        await UntilAsync(() => manager.State == VpnConnectionState.Connected
+            && manager.CurrentServer?.Id == original.Id);
+        Assert.Equal(original.Id, manager.ReconnectedWith.Last().Id);
+    }
+
+    [Fact]
     public async Task Manual_disconnect_cancels_in_flight_retry_and_ignores_late_link_lost_signal()
     {
         var reconnectStarted = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
