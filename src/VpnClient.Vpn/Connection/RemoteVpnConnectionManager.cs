@@ -49,10 +49,21 @@ public sealed class RemoteVpnConnectionManager : IVpnConnectionManager, IConnect
     public void SetActive(bool active)
     {
         Interlocked.Exchange(ref _active, active ? 1 : 0);
-        if (!active || !_client.IsConnected)
+        if (!active)
         {
-            // Events are ignored while deferred; force an authoritative query before handover.
+            // Force an authoritative query before a future handover.
             Volatile.Write(ref _syncedGeneration, -1);
+            return;
+        }
+
+        if (!_client.IsConnected)
+        {
+            Volatile.Write(ref _syncedGeneration, -1);
+            if (Volatile.Read(ref _hasServiceState) != 0)
+            {
+                PublishState(VpnConnectionState.Error);
+            }
+
             return;
         }
 
@@ -189,7 +200,7 @@ public sealed class RemoteVpnConnectionManager : IVpnConnectionManager, IConnect
     private void OnDisconnected(object? sender, EventArgs e)
     {
         Volatile.Write(ref _syncedGeneration, -1);
-        if (Volatile.Read(ref _active) == 1 && Volatile.Read(ref _disposed) == 0)
+        if (Volatile.Read(ref _disposed) == 0)
         {
             Volatile.Write(ref _serviceState, (int)VpnConnectionState.Error);
             Volatile.Write(ref _hasServiceState, 1);
@@ -199,20 +210,24 @@ public sealed class RemoteVpnConnectionManager : IVpnConnectionManager, IConnect
 
     private void OnEventReceived(object? sender, IpcEnvelope envelope)
     {
-        if (Volatile.Read(ref _active) == 0 || Volatile.Read(ref _disposed) != 0)
+        if (Volatile.Read(ref _disposed) != 0)
         {
             return;
         }
 
         if (envelope.Event == IpcEvents.State && envelope.Payload is { } statePayload)
         {
+            // Keep authoritative service events while deferred, but do not mutate
+            // the GUI's shared state machine until this manager is activated.
             var state = ParseState(statePayload.GetString() ?? string.Empty);
             Volatile.Write(ref _serviceState, (int)state);
             Volatile.Write(ref _hasServiceState, 1);
             Volatile.Write(ref _syncedGeneration, _client.ConnectionGeneration);
             PublishState(state);
         }
-        else if (envelope.Event == IpcEvents.Snapshot && envelope.Payload is { } snapshotPayload)
+        else if (Volatile.Read(ref _active) == 1
+            && envelope.Event == IpcEvents.Snapshot
+            && envelope.Payload is { } snapshotPayload)
         {
             var snapshot = snapshotPayload.Deserialize<MonitorSnapshot>();
             if (snapshot is not null)
