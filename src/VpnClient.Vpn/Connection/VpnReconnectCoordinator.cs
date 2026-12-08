@@ -31,6 +31,7 @@ public sealed class VpnReconnectCoordinator : IDisposable
 
     private readonly IVpnConnectionManager _manager;
     private readonly Func<VpnServer?> _nextServerProvider;
+    private readonly Func<VpnServer?, IReadOnlySet<string>, VpnServer?>? _failoverServerProvider;
     private readonly ILogger<VpnReconnectCoordinator> _logger;
     private readonly TimeSpan[] _backoff;
     private readonly int _maxAttempts;
@@ -49,10 +50,12 @@ public sealed class VpnReconnectCoordinator : IDisposable
         Func<VpnServer?> nextServerProvider,
         ILogger<VpnReconnectCoordinator> logger,
         int maxAttempts = 10,
-        TimeSpan[]? backoffOverride = null)
+        TimeSpan[]? backoffOverride = null,
+        Func<VpnServer?, IReadOnlySet<string>, VpnServer?>? failoverServerProvider = null)
     {
         _manager = manager;
         _nextServerProvider = nextServerProvider;
+        _failoverServerProvider = failoverServerProvider;
         _logger = logger;
         _backoff = backoffOverride ?? DefaultBackoff;
         _maxAttempts = Math.Max(1, maxAttempts);
@@ -186,6 +189,12 @@ public sealed class VpnReconnectCoordinator : IDisposable
         // The real manager clears CurrentServer after a failed reconnect. Keep the
         // original target so later attempts do not accidentally terminate without a server.
         var originalServer = _manager.CurrentServer;
+        var target = originalServer;
+        var attemptedServerIds = new HashSet<string>(StringComparer.Ordinal);
+        if (target is not null)
+        {
+            attemptedServerIds.Add(target.Id);
+        }
 
         while (!cancellationToken.IsCancellationRequested)
         {
@@ -199,7 +208,23 @@ public sealed class VpnReconnectCoordinator : IDisposable
                     return false; // Пользователь отключил VPN — не поднимаем его самопроизвольно.
                 }
 
-                var target = _nextServerProvider() ?? originalServer ?? _manager.CurrentServer;
+                // Preserve the original target after a failed attempt clears CurrentServer.
+                var explicitlyProvided = _nextServerProvider();
+                if (explicitlyProvided is not null)
+                {
+                    target = explicitlyProvided;
+                    attemptedServerIds.Add(target.Id);
+                }
+                else if (attempt > 1 && _failoverServerProvider is not null)
+                {
+                    var alternative = _failoverServerProvider(target, attemptedServerIds);
+                    if (alternative is not null && attemptedServerIds.Add(alternative.Id))
+                    {
+                        target = alternative;
+                    }
+                }
+
+                target ??= _manager.CurrentServer;
                 if (target is null)
                 {
                     return false;
@@ -211,14 +236,14 @@ public sealed class VpnReconnectCoordinator : IDisposable
                     if (await _manager.GetConnectionStateAsync(cancellationToken).ConfigureAwait(false)
                         == VpnConnectionState.Connected)
                     {
-                        _logger.LogInformation("Reconnected after {Attempt} attempt(s)", attempt);
+                        _logger.LogInformation("Reconnected to {ServerId} after {Attempt} attempt(s)", target.Id, attempt);
                         return true;
                     }
                 }
                 catch (VpnException ex)
                 {
-                    _logger.LogWarning("Reconnect attempt {Attempt}/{Max} failed: {Code}",
-                        attempt, _maxAttempts, ex.Error.Code);
+                    _logger.LogWarning("Reconnect attempt {Attempt}/{Max} to {ServerId} failed: {Code}",
+                        attempt, _maxAttempts, target.Id, ex.Error.Code);
                 }
                 catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
                 {
@@ -226,8 +251,8 @@ public sealed class VpnReconnectCoordinator : IDisposable
                 }
                 catch (Exception ex)
                 {
-                    _logger.LogWarning(ex, "Unexpected reconnect failure on attempt {Attempt}/{Max}",
-                        attempt, _maxAttempts);
+                    _logger.LogWarning(ex, "Unexpected reconnect failure on attempt {Attempt}/{Max} to {ServerId}",
+                        attempt, _maxAttempts, target.Id);
                 }
             }
 
