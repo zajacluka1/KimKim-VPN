@@ -81,7 +81,11 @@ public sealed class VpnEngineHostedService : BackgroundService
         managerRef = manager;
 
         // The GUI owns reconnect orchestration through ConnectionManagerRouter.
-        // Running another coordinator here would race the same service manager.
+        // Report confirmed service-side link loss so the GUI coordinator can retry
+        // through the same gate and select an alternate server from its catalog.
+        monitor.ConnectionLost += (_, _) => state.Force(VpnConnectionState.Error);
+        adapter.UnexpectedExit += (_, _) => state.Force(VpnConnectionState.Error);
+
         var handler = new IpcVpnRequestHandler(manager, resolver);
 
         // ACL pipe пускает всех Authenticated Users: команды под SYSTEM принимает только наш GUI —
