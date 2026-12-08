@@ -43,6 +43,7 @@ public sealed class VpnReconnectCoordinator : IDisposable
     private CancellationTokenSource? _activeRecovery;
     private int _signalPending;
     private int _userDisconnected;
+    private int _enabled = 1;
     private int _disposed;
 
     public VpnReconnectCoordinator(
@@ -72,7 +73,9 @@ public sealed class VpnReconnectCoordinator : IDisposable
     /// <summary>Сигналы потери канала схлопываются, но не теряются во время работающего цикла.</summary>
     public void OnLinkLost()
     {
-        if (Volatile.Read(ref _disposed) != 0 || Volatile.Read(ref _userDisconnected) != 0)
+        if (Volatile.Read(ref _disposed) != 0
+            || Volatile.Read(ref _enabled) == 0
+            || Volatile.Read(ref _userDisconnected) != 0)
         {
             return;
         }
@@ -87,6 +90,36 @@ public sealed class VpnReconnectCoordinator : IDisposable
         }
 
         _ = ReconnectLoopAsync();
+    }
+
+    /// <summary>
+    /// Lets the IPC host transfer reconnect ownership between the service and its GUI.
+    /// The service remains the fallback owner when the GUI pipe session disappears.
+    /// </summary>
+    public async Task SetEnabledAsync(bool enabled, CancellationToken cancellationToken = default)
+    {
+        if (Volatile.Read(ref _disposed) != 0)
+        {
+            return;
+        }
+
+        Volatile.Write(ref _enabled, enabled ? 1 : 0);
+        if (!enabled)
+        {
+            CancelActiveRecovery();
+            return;
+        }
+
+        if (Volatile.Read(ref _userDisconnected) != 0)
+        {
+            return;
+        }
+
+        var state = await _manager.GetConnectionStateAsync(cancellationToken).ConfigureAwait(false);
+        if (state is VpnConnectionState.Error or VpnConnectionState.Reconnecting)
+        {
+            OnLinkLost();
+        }
     }
 
     private void OnUserDisconnectRequested(object? sender, EventArgs e)
@@ -176,6 +209,7 @@ public sealed class VpnReconnectCoordinator : IDisposable
 
             _gate.Release();
             if (Volatile.Read(ref _disposed) == 0
+                && Volatile.Read(ref _enabled) != 0
                 && Volatile.Read(ref _userDisconnected) == 0
                 && Volatile.Read(ref _signalPending) != 0)
             {
