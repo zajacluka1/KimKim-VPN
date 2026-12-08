@@ -2,25 +2,56 @@ name: ci
 
 on:
   push:
-    branches: [main]
+    branches:
+      - main
+      - "fix/**"
   pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
 
 jobs:
   build-and-test:
     runs-on: windows-latest
+    timeout-minutes: 30
     steps:
       - uses: actions/checkout@v4
 
       - uses: actions/setup-dotnet@v4
         with:
           dotnet-version: 8.0.x
+          cache: true
+          cache-dependency-path: |
+            Directory.Packages.props
+            **/*.csproj
+
+      - name: Restore
+        run: dotnet restore VpnClient.slnx
 
       - name: Build
-        run: dotnet build VpnClient.slnx -c Release
+        run: dotnet build VpnClient.slnx -c Release --no-restore
 
-      - name: Test
-        run: |
-          dotnet test tests/VpnClient.Core.Tests/VpnClient.Core.Tests.csproj -c Release --no-build --nologo
-          dotnet test tests/VpnClient.Infrastructure.Tests/VpnClient.Infrastructure.Tests.csproj -c Release --no-build --nologo
-          dotnet test tests/VpnClient.Vpn.Tests/VpnClient.Vpn.Tests.csproj -c Release --no-build --nologo
-          dotnet test tests/VpnClient.App.Tests/VpnClient.App.Tests.csproj -c Release --no-build --nologo
+      - name: Test Core
+        run: dotnet test tests/VpnClient.Core.Tests/VpnClient.Core.Tests.csproj -c Release --no-build --nologo --logger "trx;LogFileName=Core.trx" --results-directory TestResults/Core
+
+      - name: Test Infrastructure
+        run: dotnet test tests/VpnClient.Infrastructure.Tests/VpnClient.Infrastructure.Tests.csproj -c Release --no-build --nologo --logger "trx;LogFileName=Infrastructure.trx" --results-directory TestResults/Infrastructure
+
+      - name: Test VPN and IPC
+        run: dotnet test tests/VpnClient.Vpn.Tests/VpnClient.Vpn.Tests.csproj -c Release --no-build --nologo --logger "trx;LogFileName=Vpn.trx" --results-directory TestResults/Vpn
+
+      - name: Test WPF application
+        run: dotnet test tests/VpnClient.App.Tests/VpnClient.App.Tests.csproj -c Release --no-build --nologo --logger "trx;LogFileName=App.trx" --results-directory TestResults/App
+
+      - name: Upload test results
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: test-results
+          path: TestResults/
+          if-no-files-found: ignore
