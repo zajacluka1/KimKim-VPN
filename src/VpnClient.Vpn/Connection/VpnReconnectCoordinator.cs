@@ -6,11 +6,6 @@ using VpnClient.Core.Models;
 
 namespace VpnClient.Vpn.Connection;
 
-/// <summary>
-/// Переподключение с нарастающими интервалами (ТЗ §9.5): 1/2/5/10/20/30/60 c,
-/// ограниченное число попыток. В автоматическом режиме сервер для следующей
-/// попытки выбирается провайдером (карантин текущего — ответственность каталога).
-/// </summary>
 public sealed class VpnReconnectCoordinator : IDisposable
 {
     private static readonly TimeSpan[] DefaultBackoff =
@@ -30,6 +25,9 @@ public sealed class VpnReconnectCoordinator : IDisposable
     private readonly TimeSpan[] _backoff;
     private readonly int _maxAttempts;
     private readonly SemaphoreSlim _gate = new(1, 1);
+    private readonly CancellationTokenSource _lifetime = new();
+    private int _signalPending;
+    private int _disposed;
 
     public VpnReconnectCoordinator(
         IVpnConnectionManager manager,
@@ -42,55 +40,122 @@ public sealed class VpnReconnectCoordinator : IDisposable
         _nextServerProvider = nextServerProvider;
         _logger = logger;
         _backoff = backoffOverride ?? DefaultBackoff;
-        _maxAttempts = maxAttempts;
+        _maxAttempts = Math.Max(1, maxAttempts);
     }
 
-    /// <summary>Точка входа от монитора/адаптера; параллельные вызовы схлопываются.</summary>
-    public void OnLinkLost() => _ = ReconnectLoopAsync();
+    /// <summary>Сигналы потери канала схлопываются, но не теряются во время работающего цикла.</summary>
+    public void OnLinkLost()
+    {
+        if (Volatile.Read(ref _disposed) != 0)
+        {
+            return;
+        }
+
+        Interlocked.Exchange(ref _signalPending, 1);
+        _ = ReconnectLoopAsync();
+    }
 
     private async Task ReconnectLoopAsync()
     {
         if (!await _gate.WaitAsync(0).ConfigureAwait(false))
         {
-            return; // цикл уже идёт
+            return;
         }
 
         try
         {
-            for (var attempt = 1; attempt <= _maxAttempts; attempt++)
+            while (!_lifetime.IsCancellationRequested)
             {
-                await Task.Delay(DelayFor(attempt)).ConfigureAwait(false);
-
-                var target = _nextServerProvider() ?? _manager.CurrentServer;
-                if (target is null)
+                Interlocked.Exchange(ref _signalPending, 0);
+                if (await ReconnectUntilStableAsync(_lifetime.Token).ConfigureAwait(false))
                 {
-                    return;
-                }
-
-                try
-                {
-                    await _manager.ReconnectAsync(target).ConfigureAwait(false);
-                    if (await _manager.GetConnectionStateAsync().ConfigureAwait(false) == VpnConnectionState.Connected)
+                    if (Interlocked.Exchange(ref _signalPending, 0) == 0)
                     {
-                        _logger.LogInformation("Reconnected after {Attempt} attempt(s)", attempt);
                         return;
                     }
                 }
-                catch (VpnException ex)
+                else
                 {
-                    _logger.LogWarning("Reconnect attempt {Attempt}/{Max} failed: {Code}", attempt, _maxAttempts, ex.Error.Code);
+                    return;
                 }
             }
-
-            _logger.LogError("Reconnect attempts exhausted ({Max})", _maxAttempts);
+        }
+        catch (OperationCanceledException) when (_lifetime.IsCancellationRequested)
+        {
         }
         finally
         {
             _gate.Release();
+            if (Volatile.Read(ref _disposed) == 0 && Volatile.Read(ref _signalPending) != 0)
+            {
+                _ = ReconnectLoopAsync();
+            }
         }
+    }
+
+    private async Task<bool> ReconnectUntilStableAsync(CancellationToken cancellationToken)
+    {
+        while (!cancellationToken.IsCancellationRequested)
+        {
+            for (var attempt = 1; attempt <= _maxAttempts; attempt++)
+            {
+                await Task.Delay(DelayFor(attempt), cancellationToken).ConfigureAwait(false);
+
+                if (await _manager.GetConnectionStateAsync(cancellationToken).ConfigureAwait(false)
+                    == VpnConnectionState.Disconnected)
+                {
+                    return false; // Пользователь отключил VPN — не поднимаем его самопроизвольно.
+                }
+
+                var target = _nextServerProvider() ?? _manager.CurrentServer;
+                if (target is null)
+                {
+                    return false;
+                }
+
+                try
+                {
+                    await _manager.ReconnectAsync(target, cancellationToken).ConfigureAwait(false);
+                    if (await _manager.GetConnectionStateAsync(cancellationToken).ConfigureAwait(false)
+                        == VpnConnectionState.Connected)
+                    {
+                        _logger.LogInformation("Reconnected after {Attempt} attempt(s)", attempt);
+                        return true;
+                    }
+                }
+                catch (VpnException ex)
+                {
+                    _logger.LogWarning("Reconnect attempt {Attempt}/{Max} failed: {Code}",
+                        attempt, _maxAttempts, ex.Error.Code);
+                }
+                catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+                {
+                    throw;
+                }
+                catch (Exception ex)
+                {
+                    _logger.LogWarning(ex, "Unexpected reconnect failure on attempt {Attempt}/{Max}",
+                        attempt, _maxAttempts);
+                }
+            }
+
+            _logger.LogError("Reconnect attempts exhausted ({Max}); next retry round in 60 seconds", _maxAttempts);
+            await Task.Delay(TimeSpan.FromSeconds(60), cancellationToken).ConfigureAwait(false);
+        }
+
+        return false;
     }
 
     private TimeSpan DelayFor(int attempt) => _backoff[Math.Min(attempt - 1, _backoff.Length - 1)];
 
-    public void Dispose() => _gate.Dispose();
+    public void Dispose()
+    {
+        if (Interlocked.Exchange(ref _disposed, 1) != 0)
+        {
+            return;
+        }
+
+        _lifetime.Cancel();
+        _lifetime.Dispose();
+    }
 }
