@@ -1,0 +1,90 @@
+name: Build signed VM package
+
+on:
+  workflow_dispatch:
+  pull_request:
+    paths:
+      - "src/**"
+      - "build/**"
+      - "spike/msix/**"
+      - "spike/singbox/**"
+      - "spike/wintun/**"
+      - "Directory.*"
+      - "VpnClient.slnx"
+      - ".github/workflows/build-dev-msix.yml"
+  push:
+    branches:
+      - main
+    paths:
+      - "src/**"
+      - "build/**"
+      - "spike/msix/**"
+      - "spike/singbox/**"
+      - "spike/wintun/**"
+      - "Directory.*"
+      - "VpnClient.slnx"
+      - ".github/workflows/build-dev-msix.yml"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: dev-msix-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build:
+    name: Build signed MSIX for test VM
+    runs-on: windows-latest
+    timeout-minutes: 45
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup .NET 8
+        uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: 8.0.x
+          cache: true
+          cache-dependency-path: |
+            Directory.Packages.props
+            **/*.csproj
+
+      - name: Build signed package
+        shell: pwsh
+        run: ./build/publish.ps1 -SkipTests -Msix -Sign
+
+      - name: Validate and hash VM install files
+        shell: pwsh
+        run: |
+          $files = @(
+            "build/KimKimVPN-dev.msix",
+            "build/KimKimVPN-dev.cer",
+            "build/INSTALL-ON-VM.txt"
+          )
+
+          foreach ($file in $files) {
+            if (-not (Test-Path $file)) {
+              throw "Required VM install file was not generated: $file"
+            }
+          }
+
+          $hashes = foreach ($file in $files) {
+            $hash = (Get-FileHash -Path $file -Algorithm SHA256).Hash
+            "{0}  {1}" -f $hash, (Split-Path $file -Leaf)
+          }
+
+          $hashes | Set-Content "build/VM-ARTIFACT-SHA256.txt" -Encoding ascii
+
+      - name: Upload signed VM package
+        uses: actions/upload-artifact@v4
+        with:
+          name: kimkimvpn-dev-msix-${{ github.run_number }}
+          path: |
+            build/KimKimVPN-dev.msix
+            build/KimKimVPN-dev.cer
+            build/INSTALL-ON-VM.txt
+            build/VM-ARTIFACT-SHA256.txt
+          if-no-files-found: error
+          retention-days: 30
