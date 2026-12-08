@@ -19,6 +19,10 @@ public sealed class RemoteVpnConnectionManager : IVpnConnectionManager, IConnect
     private readonly TimeSpan _requestTimeout;
     private readonly SemaphoreSlim _syncGate = new(1, 1);
     private int _syncedGeneration = -1;
+    // Keep service state separate while this manager is deferred. Resynchronizing
+    // an inactive backend must not overwrite the local manager's shared state machine.
+    private int _serviceState = (int)VpnConnectionState.Disconnected;
+    private int _hasServiceState;
     private int _active = 1;
     private int _disposed;
 
@@ -48,7 +52,15 @@ public sealed class RemoteVpnConnectionManager : IVpnConnectionManager, IConnect
         if (!active || !_client.IsConnected)
         {
             // Events are ignored while deferred; force an authoritative query before handover.
-            _syncedGeneration = -1;
+            Volatile.Write(ref _syncedGeneration, -1);
+            return;
+        }
+
+        // ResynchronizeAsync may have fetched an active service tunnel while this
+        // manager was deferred. Publish it only after the router commits the handover.
+        if (Volatile.Read(ref _hasServiceState) != 0)
+        {
+            PublishState((VpnConnectionState)Volatile.Read(ref _serviceState));
         }
     }
 
@@ -127,7 +139,7 @@ public sealed class RemoteVpnConnectionManager : IVpnConnectionManager, IConnect
     private async Task SynchronizeStateAsync(CancellationToken cancellationToken)
     {
         var generation = _client.ConnectionGeneration;
-        if (_syncedGeneration == generation)
+        if (Volatile.Read(ref _syncedGeneration) == generation)
         {
             return;
         }
@@ -136,7 +148,7 @@ public sealed class RemoteVpnConnectionManager : IVpnConnectionManager, IConnect
         try
         {
             generation = _client.ConnectionGeneration;
-            if (_syncedGeneration == generation)
+            if (Volatile.Read(ref _syncedGeneration) == generation)
             {
                 return;
             }
@@ -145,9 +157,13 @@ public sealed class RemoteVpnConnectionManager : IVpnConnectionManager, IConnect
                 .ConfigureAwait(false);
             EnsureOk(response);
             var state = ParseState(response.Payload?.GetString() ?? string.Empty);
-            _localState.Force(state);
-            _syncedGeneration = generation;
-            StateChanged?.Invoke(this, state);
+            Volatile.Write(ref _serviceState, (int)state);
+            Volatile.Write(ref _hasServiceState, 1);
+            Volatile.Write(ref _syncedGeneration, generation);
+
+            // During handover this manager is deliberately inactive. Do not mutate
+            // the shared VpnStateMachine until the router has selected this backend.
+            PublishState(state);
         }
         finally
         {
@@ -172,11 +188,12 @@ public sealed class RemoteVpnConnectionManager : IVpnConnectionManager, IConnect
 
     private void OnDisconnected(object? sender, EventArgs e)
     {
-        _syncedGeneration = -1;
+        Volatile.Write(ref _syncedGeneration, -1);
         if (Volatile.Read(ref _active) == 1 && Volatile.Read(ref _disposed) == 0)
         {
-            _localState.Force(VpnConnectionState.Error);
-            StateChanged?.Invoke(this, VpnConnectionState.Error);
+            Volatile.Write(ref _serviceState, (int)VpnConnectionState.Error);
+            Volatile.Write(ref _hasServiceState, 1);
+            PublishState(VpnConnectionState.Error);
         }
     }
 
@@ -190,9 +207,10 @@ public sealed class RemoteVpnConnectionManager : IVpnConnectionManager, IConnect
         if (envelope.Event == IpcEvents.State && envelope.Payload is { } statePayload)
         {
             var state = ParseState(statePayload.GetString() ?? string.Empty);
-            _syncedGeneration = _client.ConnectionGeneration;
-            _localState.Force(state);
-            StateChanged?.Invoke(this, state);
+            Volatile.Write(ref _serviceState, (int)state);
+            Volatile.Write(ref _hasServiceState, 1);
+            Volatile.Write(ref _syncedGeneration, _client.ConnectionGeneration);
+            PublishState(state);
         }
         else if (envelope.Event == IpcEvents.Snapshot && envelope.Payload is { } snapshotPayload)
         {
@@ -202,6 +220,17 @@ public sealed class RemoteVpnConnectionManager : IVpnConnectionManager, IConnect
                 SnapshotReceived?.Invoke(this, snapshot);
             }
         }
+    }
+
+    private void PublishState(VpnConnectionState state)
+    {
+        if (Volatile.Read(ref _active) == 0 || Volatile.Read(ref _disposed) != 0)
+        {
+            return;
+        }
+
+        _localState.Force(state);
+        StateChanged?.Invoke(this, state);
     }
 
     private static VpnConnectionState ParseState(string value)
