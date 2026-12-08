@@ -181,6 +181,43 @@ public class IpcRoundtripTests : IAsyncDisposable
     }
 
     [Fact]
+    public async Task Client_session_close_waits_for_accepted_reconnect_command_before_releasing_recovery_owner()
+    {
+        var handler = new SlowObservingSessionHandler();
+        var server = new VpnServiceIpcServer(
+            _pipeName,
+            handler,
+            NullLogger<VpnServiceIpcServer>.Instance);
+        var serverTask = Task.Run(() => server.RunAsync(_serverCts.Token));
+
+        var client = new VpnServiceIpcClient(_pipeName);
+        await client.ConnectAsync(TimeSpan.FromSeconds(5));
+        var request = client.SendAsync(IpcCommands.Reconnect, null, TimeSpan.FromSeconds(10));
+        await handler.Started.Task.WaitAsync(TimeSpan.FromSeconds(5));
+
+        await client.DisposeAsync();
+        await Task.Delay(50);
+        Assert.False(handler.Disconnected.Task.IsCompleted);
+
+        // A service-lifetime reconnect deliberately ignores the dead session token.
+        handler.Continue.TrySetResult();
+        await handler.Disconnected.Task.WaitAsync(TimeSpan.FromSeconds(5));
+
+        try
+        {
+            await request;
+        }
+        catch (Exception)
+        {
+            // The client has closed, so its outstanding response is expected to fail.
+        }
+
+        _serverCts.Cancel();
+        await server.DisposeAsync();
+        await serverTask.IgnoreCancellation();
+    }
+
+    [Fact]
     public async Task Client_reconnects_after_service_restart_and_sends_new_requests()
     {
         await using var client = new VpnServiceIpcClient(_pipeName);
@@ -415,6 +452,32 @@ file sealed class ObservingSessionHandler : IIpcRequestHandler, IIpcClientSessio
 
     public Task<object?> HandleAsync(string command, JsonElement? payload, CancellationToken cancellationToken)
         => Task.FromResult<object?>("ready");
+
+    public Task OnClientDisconnectedAsync()
+    {
+        Disconnected.TrySetResult();
+        return Task.CompletedTask;
+    }
+}
+
+
+file sealed class SlowObservingSessionHandler : IIpcRequestHandler, IIpcClientSessionObserver
+{
+    public TaskCompletionSource Started { get; } =
+        new(TaskCreationOptions.RunContinuationsAsynchronously);
+
+    public TaskCompletionSource Continue { get; } =
+        new(TaskCreationOptions.RunContinuationsAsynchronously);
+
+    public TaskCompletionSource Disconnected { get; } =
+        new(TaskCreationOptions.RunContinuationsAsynchronously);
+
+    public async Task<object?> HandleAsync(string command, JsonElement? payload, CancellationToken cancellationToken)
+    {
+        Started.TrySetResult();
+        await Continue.Task;
+        return null;
+    }
 
     public Task OnClientDisconnectedAsync()
     {
