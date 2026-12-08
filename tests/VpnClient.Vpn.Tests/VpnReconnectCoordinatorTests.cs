@@ -3,6 +3,7 @@ using VpnClient.Core;
 using VpnClient.Core.Errors;
 using VpnClient.Core.Interfaces;
 using VpnClient.Core.Models;
+using VpnClient.Core.Services;
 using VpnClient.Vpn.Connection;
 
 namespace VpnClient.Vpn.Tests;
