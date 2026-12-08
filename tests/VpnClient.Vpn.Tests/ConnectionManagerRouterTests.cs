@@ -154,16 +154,16 @@ public class ConnectionManagerRouterTests
 
         try
         {
-            // The service already has an active tunnel, but its inactive manager
-            // must keep that state private until the router has committed handover.
-            await remote.ResynchronizeAsync().WaitAsync(TimeSpan.FromSeconds(5));
-            Assert.Equal(VpnConnectionState.Disconnected, sharedState.Current);
-            Assert.Equal("service-active", remote.CurrentServer?.Id);
+            // No caller-side pre-sync: the router itself must read the already
+            // connected service before activation, without leaking state early.
+            var publishedStates = new List<VpnConnectionState>();
+            remote.StateChanged += (_, newState) => publishedStates.Add(newState);
 
             Assert.True(await router.TryUpgradeAsync(remote).WaitAsync(TimeSpan.FromSeconds(5)));
             Assert.Same(remote, router.Current);
             Assert.Equal(VpnConnectionState.Connected, sharedState.Current);
             Assert.Equal("service-active", remote.CurrentServer?.Id);
+            Assert.Equal([VpnConnectionState.Connected], publishedStates);
         }
         finally
         {
