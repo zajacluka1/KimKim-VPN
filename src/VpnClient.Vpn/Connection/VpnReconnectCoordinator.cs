@@ -114,16 +114,15 @@ public sealed class VpnReconnectCoordinator : IDisposable
         Volatile.Write(ref _enabled, enabled ? 1 : 0);
         if (!enabled)
         {
-            bool recoveryWasActive;
+            // Do not cancel an in-flight manager operation during ownership handoff:
+            // cancellation could stop a service tunnel midway through reconnect.
+            // The active loop checks _enabled before starting another attempt.
             lock (_recoverySync)
             {
-                recoveryWasActive = _activeRecovery is not null;
-            }
-
-            CancelActiveRecovery();
-            if (recoveryWasActive && Volatile.Read(ref _userDisconnected) == 0)
-            {
-                Interlocked.Exchange(ref _signalPending, 1);
+                if (_activeRecovery is not null && Volatile.Read(ref _userDisconnected) == 0)
+                {
+                    Interlocked.Exchange(ref _signalPending, 1);
+                }
             }
 
             return;
@@ -204,7 +203,7 @@ public sealed class VpnReconnectCoordinator : IDisposable
 
         try
         {
-            while (!recovery.IsCancellationRequested)
+            while (!recovery.IsCancellationRequested && Volatile.Read(ref _enabled) != 0)
             {
                 Interlocked.Exchange(ref _signalPending, 0);
                 if (await ReconnectUntilStableAsync(recovery.Token).ConfigureAwait(false))
@@ -266,10 +265,20 @@ public sealed class VpnReconnectCoordinator : IDisposable
             {
                 await Task.Delay(DelayFor(attempt), cancellationToken).ConfigureAwait(false);
 
-                if (await _manager.GetConnectionStateAsync(cancellationToken).ConfigureAwait(false)
-                    == VpnConnectionState.Disconnected)
+                if (Volatile.Read(ref _enabled) == 0)
+                {
+                    return false; // Recovery ownership was transferred while waiting to retry.
+                }
+
+                var connectionState = await _manager.GetConnectionStateAsync(cancellationToken).ConfigureAwait(false);
+                if (connectionState == VpnConnectionState.Disconnected)
                 {
                     return false; // Пользователь отключил VPN — не поднимаем его самопроизвольно.
+                }
+
+                if (connectionState == VpnConnectionState.Connected)
+                {
+                    return true; // Another owner may have restored the tunnel meanwhile.
                 }
 
                 // Preserve the original target after a failed attempt clears CurrentServer.
