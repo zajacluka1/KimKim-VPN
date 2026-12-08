@@ -7,16 +7,24 @@ using VpnClient.Vpn.Connection;
 namespace VpnClient.Service;
 
 /// <summary>Обработчик IPC-команд: транслирует их в менеджер подключения службы.</summary>
-public sealed class IpcVpnRequestHandler : IIpcRequestHandler
+public sealed class IpcVpnRequestHandler : IIpcRequestHandler, IIpcClientSessionObserver
 {
     private readonly VpnConnectionManager _manager;
     private readonly PushedConfigurationResolver _resolver;
+    private readonly VpnReconnectCoordinator _reconnectCoordinator;
 
-    public IpcVpnRequestHandler(VpnConnectionManager manager, PushedConfigurationResolver resolver)
+    public IpcVpnRequestHandler(
+        VpnConnectionManager manager,
+        PushedConfigurationResolver resolver,
+        VpnReconnectCoordinator reconnectCoordinator)
     {
         _manager = manager;
         _resolver = resolver;
+        _reconnectCoordinator = reconnectCoordinator;
     }
+
+    public Task OnClientDisconnectedAsync()
+        => _reconnectCoordinator.SetEnabledAsync(true);
 
     public async Task<object?> HandleAsync(string command, JsonElement? payload, CancellationToken cancellationToken)
     {
@@ -37,6 +45,16 @@ public sealed class IpcVpnRequestHandler : IIpcRequestHandler
 
             case IpcCommands.State:
                 return new VpnConnectionStateDto(_manager.State.Current.ToString(), _manager.CurrentServer);
+
+            case IpcCommands.SetRecoveryDelegated:
+            {
+                var delegation = payload?.Deserialize<RecoveryDelegationDto>()
+                    ?? throw new ArgumentException("recovery delegation payload is missing");
+                await _reconnectCoordinator.SetEnabledAsync(
+                    enabled: !delegation.GuiOwnsRecovery,
+                    cancellationToken);
+                return null;
+            }
 
             case IpcCommands.Statistics:
                 var statistics = await _manager.GetConnectionStatisticsAsync(cancellationToken);
