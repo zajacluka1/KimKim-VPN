@@ -166,18 +166,11 @@ public sealed class VpnReconnectCoordinator : IDisposable
 
     private void OnUserConnectRequested(object? sender, EventArgs e)
     {
-        // A GUI-owned service backend may issue its own reconnect while the
-        // service is finishing an already-running attempt. Let that attempt leave
-        // the manager gate cleanly; the new Connect will serialize behind it.
+        // A new manual Connect supersedes any previous recovery target and retry.
+        // Automatic recovery uses the distinct Reconnect IPC command and does not
+        // raise this user-intent event on the service side.
         Volatile.Write(ref _userDisconnected, 0);
         SetLastRecoveryServer(null);
-        if (Volatile.Read(ref _enabled) == 0)
-        {
-            Interlocked.Exchange(ref _signalPending, 0);
-            return;
-        }
-
-        // Otherwise a manual Connect cancels the service's own pending retry.
         CancelActiveRecovery();
     }
 
