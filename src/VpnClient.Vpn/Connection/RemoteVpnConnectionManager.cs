@@ -110,7 +110,16 @@ public sealed class RemoteVpnConnectionManager : IVpnConnectionManager, IConnect
         await SetRecoveryDelegationCoreAsync(guiOwnsRecovery: true, cancellationToken).ConfigureAwait(false);
     }
 
-    public async Task ConnectAsync(VpnServer server, CancellationToken cancellationToken = default)
+    public Task ConnectAsync(VpnServer server, CancellationToken cancellationToken = default)
+        => ConnectWithCommandAsync(IpcCommands.Connect, server, cancellationToken);
+
+    public Task ReconnectAsync(VpnServer server, CancellationToken cancellationToken = default)
+        => ConnectWithCommandAsync(IpcCommands.Reconnect, server, cancellationToken);
+
+    private async Task ConnectWithCommandAsync(
+        string command,
+        VpnServer server,
+        CancellationToken cancellationToken)
     {
         if (!_resolver.TryResolve(server.ConfigurationReference, out var configuration))
         {
@@ -122,7 +131,7 @@ public sealed class RemoteVpnConnectionManager : IVpnConnectionManager, IConnect
         }
 
         var (response, revision) = await SendCommandWithRevisionAsync(
-            IpcCommands.Connect,
+            command,
             new ConnectRequestDto(server, configuration),
             cancellationToken).ConfigureAwait(false);
         EnsureOk(response);
@@ -136,9 +145,6 @@ public sealed class RemoteVpnConnectionManager : IVpnConnectionManager, IConnect
         EnsureOk(response);
         SetServiceStateFromCommand(VpnConnectionState.Disconnected, null, revision);
     }
-
-    public Task ReconnectAsync(VpnServer server, CancellationToken cancellationToken = default)
-        => ConnectAsync(server, cancellationToken);
 
     /// <summary>Читает реальное состояние службы до активации удалённого менеджера.</summary>
     public async Task ResynchronizeAsync(CancellationToken cancellationToken = default)
