@@ -60,7 +60,7 @@ public sealed class V2NodesCatalogProvider : IServerCatalogProvider, IConfigurat
 
         try
         {
-            return await RefreshInternalAsync(countryCode, forceKeyRefresh: false, cancellationToken);
+            return await RefreshInternalAsync(countryCode, cancellationToken);
         }
         catch (VpnException) when (_entries.TryGetValue(countryCode, out var stale))
         {
@@ -72,10 +72,10 @@ public sealed class V2NodesCatalogProvider : IServerCatalogProvider, IConfigurat
     public async Task RefreshAsync(string countryCode, CancellationToken cancellationToken = default)
     {
         ValidateCountry(countryCode);
-        await RefreshInternalAsync(countryCode, forceKeyRefresh: false, cancellationToken);
+        await RefreshInternalAsync(countryCode, cancellationToken);
     }
 
-    private async Task<IReadOnlyList<VpnServer>> RefreshInternalAsync(string countryCode, bool forceKeyRefresh, CancellationToken cancellationToken)
+    private async Task<IReadOnlyList<VpnServer>> RefreshInternalAsync(string countryCode, CancellationToken cancellationToken)
     {
         var gate = _countryGates.GetOrAdd(countryCode, _ => new SemaphoreSlim(1, 1));
         await gate.WaitAsync(cancellationToken);
@@ -87,34 +87,35 @@ public sealed class V2NodesCatalogProvider : IServerCatalogProvider, IConfigurat
                 return refreshed.Servers;
             }
 
-            if (forceKeyRefresh)
-            {
-                _keyProvider.Invalidate();
-            }
-
             var key = await _keyProvider.GetKeyAsync(cancellationToken);
             var url = new SubscriptionUrlBuilder(_config).Build(countryCode, key);
 
             // Наблюдено на реальном источнике: TLS-хендшейк к Cloudflare иногда
             // обрывается транзиентно — одна повторная попытка с паузой спасает.
-            using var response = await SendWithRetryAsync(url, cancellationToken);
-
-            if (response.StatusCode == System.Net.HttpStatusCode.Forbidden && !forceKeyRefresh)
+            var response = await SendWithRetryAsync(url, cancellationToken);
+            if (response.StatusCode == System.Net.HttpStatusCode.Forbidden)
             {
-                // Ключ мог протухнуть: сбрасываем и пробуем ровно один раз со свежим.
-                return await RefreshInternalAsync(countryCode, forceKeyRefresh: true, cancellationToken);
+                // ВАЖНО: не вызывать RefreshInternalAsync рекурсивно — мы всё ещё
+                // удерживаем country gate. Повторный вход в тот же gate deadlock'ит.
+                response.Dispose();
+                _keyProvider.Invalidate();
+                var freshKey = await _keyProvider.GetKeyAsync(cancellationToken);
+                var freshUrl = new SubscriptionUrlBuilder(_config).Build(countryCode, freshKey);
+                response = await SendWithRetryAsync(freshUrl, cancellationToken);
             }
 
-            if (!response.IsSuccessStatusCode)
+            using (response)
             {
-                throw new VpnException(new VpnError(
-                    VpnErrorCode.SourceUnavailable,
-                    "Server source is unavailable",
-                    $"Subscription request for '{countryCode}' failed: HTTP {(int)response.StatusCode}",
-                    isRetryable: true));
-            }
+                if (!response.IsSuccessStatusCode)
+                {
+                    throw new VpnException(new VpnError(
+                        VpnErrorCode.SourceUnavailable,
+                        "Server source is unavailable",
+                        $"Subscription request for '{countryCode}' failed: HTTP {(int)response.StatusCode}",
+                        isRetryable: true));
+                }
 
-            var raw = await response.Content.ReadAsStringAsync(cancellationToken);
+                var raw = await response.Content.ReadAsStringAsync(cancellationToken);
             if (!SubscriptionDecoder.TryDecode(raw, out var links))
             {
                 throw new VpnException(new VpnError(
@@ -124,7 +125,7 @@ public sealed class V2NodesCatalogProvider : IServerCatalogProvider, IConfigurat
                     isRetryable: true));
             }
 
-            var now = DateTimeOffset.UtcNow;
+                            var now = DateTimeOffset.UtcNow;
             var previous = _entries.TryGetValue(countryCode, out var old) ? old : null;
             var byReference = new Dictionary<string, VpnServer>(StringComparer.Ordinal);
 
@@ -158,8 +159,9 @@ public sealed class V2NodesCatalogProvider : IServerCatalogProvider, IConfigurat
             var merged = new CountryEntry(now, byReference.Values.ToList());
             _entries[countryCode] = merged;
             PersistSnapshot();
-            CountryUpdated?.Invoke(this, countryCode);
-            return merged.Servers;
+                CountryUpdated?.Invoke(this, countryCode);
+                return merged.Servers;
+            }
         }
         finally
         {
