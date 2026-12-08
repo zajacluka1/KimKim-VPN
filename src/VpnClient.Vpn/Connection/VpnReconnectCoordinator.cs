@@ -6,6 +6,16 @@ using VpnClient.Core.Models;
 
 namespace VpnClient.Vpn.Connection;
 
+/// <summary>
+/// Дополнительные сигналы явного пользовательского намерения. Автовосстановление
+/// должно отменяться до того, как ручная операция начнёт ждать менеджерский gate.
+/// </summary>
+public interface IUserIntentAwareVpnConnectionManager
+{
+    event EventHandler? ConnectRequested;
+    event EventHandler? DisconnectRequested;
+}
+
 public sealed class VpnReconnectCoordinator : IDisposable
 {
     private static readonly TimeSpan[] DefaultBackoff =
@@ -26,7 +36,12 @@ public sealed class VpnReconnectCoordinator : IDisposable
     private readonly int _maxAttempts;
     private readonly SemaphoreSlim _gate = new(1, 1);
     private readonly CancellationTokenSource _lifetime = new();
+    private readonly CancellationToken _lifetimeToken;
+    private readonly object _recoverySync = new();
+    private readonly IUserIntentAwareVpnConnectionManager? _intentSource;
+    private CancellationTokenSource? _activeRecovery;
     private int _signalPending;
+    private int _userDisconnected;
     private int _disposed;
 
     public VpnReconnectCoordinator(
@@ -41,18 +56,57 @@ public sealed class VpnReconnectCoordinator : IDisposable
         _logger = logger;
         _backoff = backoffOverride ?? DefaultBackoff;
         _maxAttempts = Math.Max(1, maxAttempts);
+        _lifetimeToken = _lifetime.Token;
+
+        _intentSource = manager as IUserIntentAwareVpnConnectionManager;
+        if (_intentSource is not null)
+        {
+            _intentSource.ConnectRequested += OnUserConnectRequested;
+            _intentSource.DisconnectRequested += OnUserDisconnectRequested;
+        }
     }
 
     /// <summary>Сигналы потери канала схлопываются, но не теряются во время работающего цикла.</summary>
     public void OnLinkLost()
     {
-        if (Volatile.Read(ref _disposed) != 0)
+        if (Volatile.Read(ref _disposed) != 0 || Volatile.Read(ref _userDisconnected) != 0)
         {
             return;
         }
 
         Interlocked.Exchange(ref _signalPending, 1);
+        // Закрывает гонку, когда Disconnect приходит между первой проверкой и
+        // публикацией сигнала от уже поставленного в очередь события монитора.
+        if (Volatile.Read(ref _userDisconnected) != 0)
+        {
+            Interlocked.Exchange(ref _signalPending, 0);
+            return;
+        }
+
         _ = ReconnectLoopAsync();
+    }
+
+    private void OnUserDisconnectRequested(object? sender, EventArgs e)
+    {
+        Volatile.Write(ref _userDisconnected, 1);
+        CancelActiveRecovery();
+    }
+
+    private void OnUserConnectRequested(object? sender, EventArgs e)
+    {
+        // Явное новое подключение снова разрешает автоматическое восстановление
+        // при будущей потере линка, но отменяет уже ожидающий retry.
+        Volatile.Write(ref _userDisconnected, 0);
+        CancelActiveRecovery();
+    }
+
+    private void CancelActiveRecovery()
+    {
+        Interlocked.Exchange(ref _signalPending, 0);
+        lock (_recoverySync)
+        {
+            _activeRecovery?.Cancel();
+        }
     }
 
     private async Task ReconnectLoopAsync()
@@ -62,12 +116,22 @@ public sealed class VpnReconnectCoordinator : IDisposable
             return;
         }
 
+        using var recovery = CancellationTokenSource.CreateLinkedTokenSource(_lifetimeToken);
+        lock (_recoverySync)
+        {
+            _activeRecovery = recovery;
+            if (Volatile.Read(ref _userDisconnected) != 0)
+            {
+                recovery.Cancel();
+            }
+        }
+
         try
         {
-            while (!_lifetime.IsCancellationRequested)
+            while (!recovery.IsCancellationRequested)
             {
                 Interlocked.Exchange(ref _signalPending, 0);
-                if (await ReconnectUntilStableAsync(_lifetime.Token).ConfigureAwait(false))
+                if (await ReconnectUntilStableAsync(recovery.Token).ConfigureAwait(false))
                 {
                     if (Interlocked.Exchange(ref _signalPending, 0) == 0)
                     {
@@ -80,13 +144,24 @@ public sealed class VpnReconnectCoordinator : IDisposable
                 }
             }
         }
-        catch (OperationCanceledException) when (_lifetime.IsCancellationRequested)
+        catch (OperationCanceledException) when (recovery.IsCancellationRequested)
         {
+            // Ручное Disconnect/Connect или завершение приложения отменили retry.
         }
         finally
         {
+            lock (_recoverySync)
+            {
+                if (ReferenceEquals(_activeRecovery, recovery))
+                {
+                    _activeRecovery = null;
+                }
+            }
+
             _gate.Release();
-            if (Volatile.Read(ref _disposed) == 0 && Volatile.Read(ref _signalPending) != 0)
+            if (Volatile.Read(ref _disposed) == 0
+                && Volatile.Read(ref _userDisconnected) == 0
+                && Volatile.Read(ref _signalPending) != 0)
             {
                 _ = ReconnectLoopAsync();
             }
@@ -157,6 +232,12 @@ public sealed class VpnReconnectCoordinator : IDisposable
         if (Interlocked.Exchange(ref _disposed, 1) != 0)
         {
             return;
+        }
+
+        if (_intentSource is not null)
+        {
+            _intentSource.ConnectRequested -= OnUserConnectRequested;
+            _intentSource.DisconnectRequested -= OnUserDisconnectRequested;
         }
 
         _lifetime.Cancel();
