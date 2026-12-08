@@ -1,0 +1,67 @@
+KimKim VPN — THIRD-PARTY-NOTICES
+
+Этот файл перечисляет сторонние компоненты, распространяемые вместе с
+приложением, и условия их использования (ТЗ §17.2).
+
+─────────────────────────────────────────────────────────────────────────
+1. sing-box — https://github.com/SagerNet/sing-box
+   Лицензия: GNU GPL v3 или новее (см. LICENSE в дистрибутиве sing-box),
+   с дополнительным условием правообладателя: производные работы не могут
+   использовать имя sing-box или подразумевать ассоциацию с проектом без
+   предварительного согласия.
+   В поставке: sing-box.exe, libcronet.dll — неизменённые официальные
+   бинарные выпуски, агрегированно рядом с закрытым кодом приложения
+   (mere aggregation). Полный текст GPLv3: https://www.gnu.org/licenses/gpl-3.0.html
+   Исходный код доступен по ссылке проекта.
+
+2. wintun — https://www.wintun.net
+   Правообладатель: WireGuard LLC / Jason A. Donenfeld.
+   Лицензия: разрешительная (permissive), текст включён в архив
+   wintun-0.14.1.zip; драйвер подписан WireGuard LLC.
+   В поставке: wintun.dll — неизменённый официальный бинарник.
+
+3. Microsoft .NET Runtime и библиотеки
+   Компоненты: Microsoft.NETCore.App, Microsoft.WindowsDesktop.App (WPF,
+   WinForms), System.Security.Cryptography.ProtectedData,
+   Microsoft.Extensions.* (Hosting, Http, Logging, Logging.Abstractions,
+   Hosting.WindowsServices).
+   Лицензии: MIT (https://dotnet.microsoft.com/en-us/dotnet_library_license.htm).
+   Распространение в составе self-contained приложения разрешено.
+
+4. flag-icons — https://github.com/lipis/flag-icons
+   Лицензия: MIT.
+   В поставке: растровые флаги стран (VpnClient.App/Assets/Flags, PNG 96×72) —
+   ресурсы сборки GUI, растеризованы из SVG проекта скриптом
+   build/tools/make-flags.py; исходные SVG отдельно не распространяются.
+
+   Permission is hereby granted, free of charge, to any person obtaining a copy
+   of this software and associated documentation files (the "Software"), to deal
+   in the Software without restriction, including without limitation the rights
+   to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+   copies of the Software, and to permit persons to whom the Software is
+   furnished to do so, subject to the following conditions:
+
+   The above copyright notice and this permission notice shall be included in
+   all copies or substantial portions of the Software.
+
+   THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+   IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+   FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+   AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+   LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+   OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN
+   THE SOFTWARE.
+
+   Строка копирайта правообладателя — в LICENSE проекта upstream; сверить
+   перед публикацией пакета (ТЗ §17.2).
+
+5. Тестовые зависимости (не входят в дистрибутив)
+   xunit, xunit.runner.visualstudio (Apache License 2.0 / MIT),
+   Microsoft.NET.Test.Sdk, coverlet.collector (MIT).
+─────────────────────────────────────────────────────────────────────────
+
+Уведомление о лицензии sing-box (GPLv3, п. 1 «embedded in aggregations»):
+приложение не является производным sing-box и не модифицирует его исходный
+код; бинарник движка распространяется отдельно и неизменённым. Если
+юридическая проверка владельца потребует иного режима поставки, движок
+заменяем без изменения приложения (IVpnEngineAdapter, ТЗ §4.3).

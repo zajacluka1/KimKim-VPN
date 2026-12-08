@@ -1,0 +1,16 @@
+<Solution>
+  <Folder Name="/src/">
+    <Project Path="src/VpnClient.App/VpnClient.App.csproj" />
+    <Project Path="src/VpnClient.Core/VpnClient.Core.csproj" />
+    <Project Path="src/VpnClient.Infrastructure/VpnClient.Infrastructure.csproj" />
+    <Project Path="src/VpnClient.Ipc/VpnClient.Ipc.csproj" />
+    <Project Path="src/VpnClient.Service/VpnClient.Service.csproj" />
+    <Project Path="src/VpnClient.Vpn/VpnClient.Vpn.csproj" />
+  </Folder>
+  <Folder Name="/tests/">
+    <Project Path="tests/VpnClient.App.Tests/VpnClient.App.Tests.csproj" />
+    <Project Path="tests/VpnClient.Core.Tests/VpnClient.Core.Tests.csproj" />
+    <Project Path="tests/VpnClient.Infrastructure.Tests/VpnClient.Infrastructure.Tests.csproj" />
+    <Project Path="tests/VpnClient.Vpn.Tests/VpnClient.Vpn.Tests.csproj" />
+  </Folder>
+</Solution>
