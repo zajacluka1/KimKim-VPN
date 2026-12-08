@@ -150,6 +150,7 @@ public sealed class VpnServiceIpcServer : IAsyncDisposable
         }
 
         using var sessionCts = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+        var inFlightCommands = new List<Task>();
         _sessionCts = sessionCts;
         try
         {
@@ -173,7 +174,7 @@ public sealed class VpnServiceIpcServer : IAsyncDisposable
                 // Always start a request already read from the pipe. Individual
                 // commands decide whether to honor session cancellation (automatic
                 // Reconnect deliberately uses the service lifetime token instead).
-                _ = Task.Run(async () =>
+                var commandTask = Task.Run(async () =>
                 {
                     IpcEnvelope response;
                     try
@@ -233,10 +234,23 @@ public sealed class VpnServiceIpcServer : IAsyncDisposable
                         }
                     }
                 }, CancellationToken.None);
+                inFlightCommands.Add(commandTask);
             }
         }
         finally
         {
+            // Complete accepted service operations before the outer session-close
+            // observer restores autonomous recovery ownership. Reconnect commands
+            // are bound to service lifetime and must not race a second coordinator.
+            try
+            {
+                await Task.WhenAll(inFlightCommands).ConfigureAwait(false);
+            }
+            catch (Exception ex)
+            {
+                _logger.LogWarning(ex, "One or more IPC commands failed while closing the client session");
+            }
+
             _sessionCts = null;
         }
     }
