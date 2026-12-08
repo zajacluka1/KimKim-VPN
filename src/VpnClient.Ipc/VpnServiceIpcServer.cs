@@ -85,7 +85,8 @@ public sealed class VpnServiceIpcServer : IAsyncDisposable
             }
             finally
             {
-                if (_handler is IIpcClientSessionObserver observer)
+                if (!cancellationToken.IsCancellationRequested
+                    && _handler is IIpcClientSessionObserver observer)
                 {
                     try
                     {
