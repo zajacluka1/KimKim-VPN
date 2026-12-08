@@ -75,9 +75,16 @@ public sealed class VpnReconnectCoordinator : IDisposable
     public void OnLinkLost()
     {
         if (Volatile.Read(ref _disposed) != 0
-            || Volatile.Read(ref _enabled) == 0
             || Volatile.Read(ref _userDisconnected) != 0)
         {
+            return;
+        }
+
+        if (Volatile.Read(ref _enabled) == 0)
+        {
+            // Remember a link-loss event while the GUI owns recovery. The service
+            // can take over if the GUI session disappears before recovery succeeds.
+            Interlocked.Exchange(ref _signalPending, 1);
             return;
         }
 
@@ -107,19 +114,38 @@ public sealed class VpnReconnectCoordinator : IDisposable
         Volatile.Write(ref _enabled, enabled ? 1 : 0);
         if (!enabled)
         {
+            bool recoveryWasActive;
+            lock (_recoverySync)
+            {
+                recoveryWasActive = _activeRecovery is not null;
+            }
+
             CancelActiveRecovery();
+            if (recoveryWasActive && Volatile.Read(ref _userDisconnected) == 0)
+            {
+                Interlocked.Exchange(ref _signalPending, 1);
+            }
+
             return;
         }
 
         if (Volatile.Read(ref _userDisconnected) != 0)
         {
+            Interlocked.Exchange(ref _signalPending, 0);
             return;
         }
 
         var state = await _manager.GetConnectionStateAsync(cancellationToken).ConfigureAwait(false);
         if (state is VpnConnectionState.Error or VpnConnectionState.Reconnecting)
         {
-            OnLinkLost();
+            if (Interlocked.Exchange(ref _signalPending, 0) != 0)
+            {
+                OnLinkLost();
+            }
+        }
+        else
+        {
+            Interlocked.Exchange(ref _signalPending, 0);
         }
     }
 
