@@ -94,8 +94,21 @@ public partial class App : System.Windows.Application
         // Локальный стек сразу (без сети/IPC — стартап не блокируется), апгрейд на службу фоном.
         // Прямой IP для верификации — фоном: verifier прочитает его к моменту Connect.
         _ = CaptureDirectExitIpAsync();
-        var (localManager, localMonitor) = BuildLocalStack(services, state, resolver);
+        var (localManager, localMonitor, localAdapter) = BuildLocalStack(services, state, resolver);
         var router = new ConnectionManagerRouter(localManager);
+
+        // Recovery uses the router, not the local manager directly, so retries
+        // participate in the same operation gate as backend handover and UI actions.
+        var reconnectCoordinator = new VpnReconnectCoordinator(
+            router,
+            nextServerProvider: () => null,
+            services.GetRequiredService<ILogger<VpnReconnectCoordinator>>());
+        if (localMonitor is not null)
+        {
+            localMonitor.ConnectionLost += (_, _) => reconnectCoordinator.OnLinkLost();
+        }
+
+        localAdapter.UnexpectedExit += (_, _) => reconnectCoordinator.OnLinkLost();
 
         _mainViewModel = new MainViewModel(
             services.GetRequiredService<IServerCatalogProvider>(),
@@ -305,7 +318,7 @@ public partial class App : System.Windows.Application
         }
     }
 
-    private (VpnConnectionManager Manager, VpnConnectionMonitor? Monitor) BuildLocalStack(
+    private (VpnConnectionManager Manager, VpnConnectionMonitor? Monitor, SingBoxEngineAdapter Adapter) BuildLocalStack(
         IServiceProvider services,
         VpnStateMachine state,
         IConfigurationResolver resolver)
@@ -341,15 +354,8 @@ public partial class App : System.Windows.Application
                 message => logger.LogInformation("{Message}", message)));
         managerRef = manager;
 
-        var coordinator = new VpnReconnectCoordinator(
-            manager,
-            nextServerProvider: () => null,
-            services.GetRequiredService<ILogger<VpnReconnectCoordinator>>());
-        monitor.ConnectionLost += (_, _) => coordinator.OnLinkLost();
-        adapter.UnexpectedExit += (_, _) => coordinator.OnLinkLost();
-
         services.GetRequiredService<VpnConnectionMonitorAccessor>().AttachMonitor(monitor);
-        return (manager, monitor);
+        return (manager, monitor, adapter);
     }
 
     private async Task TryUpgradeToServiceAsync(
