@@ -59,7 +59,9 @@ public sealed class IpcVpnRequestHandler : IIpcRequestHandler, IIpcClientSession
                 return null;
 
             case IpcCommands.State:
-                return new VpnConnectionStateDto(_manager.State.Current.ToString(), _manager.CurrentServer);
+                return new VpnConnectionStateDto(
+                    _manager.State.Current.ToString(),
+                    _manager.CurrentServer ?? _reconnectCoordinator.LastRecoveryServer);
 
             case IpcCommands.SetRecoveryDelegated:
             {
