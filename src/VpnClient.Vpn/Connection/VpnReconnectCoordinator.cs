@@ -40,6 +40,7 @@ public sealed class VpnReconnectCoordinator : IDisposable
     private readonly CancellationToken _lifetimeToken;
     private readonly object _recoverySync = new();
     private readonly IUserIntentAwareVpnConnectionManager? _intentSource;
+    private readonly VpnConnectionManager? _serviceManager;
     private CancellationTokenSource? _activeRecovery;
     private VpnServer? _lastRecoveryServer;
     private int _signalPending;
@@ -62,6 +63,13 @@ public sealed class VpnReconnectCoordinator : IDisposable
         _backoff = backoffOverride ?? DefaultBackoff;
         _maxAttempts = Math.Max(1, maxAttempts);
         _lifetimeToken = _lifetime.Token;
+        _serviceManager = manager as VpnConnectionManager;
+        _lastRecoveryServer = manager.CurrentServer;
+
+        if (_serviceManager is not null)
+        {
+            _serviceManager.State.StateChanged += OnManagerStateChanged;
+        }
 
         _intentSource = manager as IUserIntentAwareVpnConnectionManager;
         if (_intentSource is not null)
@@ -119,6 +127,7 @@ public sealed class VpnReconnectCoordinator : IDisposable
             // The active loop checks _enabled before starting another attempt.
             lock (_recoverySync)
             {
+                _lastRecoveryServer = _manager.CurrentServer ?? _lastRecoveryServer;
                 if (_activeRecovery is not null && Volatile.Read(ref _userDisconnected) == 0)
                 {
                     Interlocked.Exchange(ref _signalPending, 1);
@@ -151,6 +160,7 @@ public sealed class VpnReconnectCoordinator : IDisposable
     private void OnUserDisconnectRequested(object? sender, EventArgs e)
     {
         Volatile.Write(ref _userDisconnected, 1);
+        SetLastRecoveryServer(null);
         CancelActiveRecovery();
     }
 
@@ -160,6 +170,7 @@ public sealed class VpnReconnectCoordinator : IDisposable
         // service is finishing an already-running attempt. Let that attempt leave
         // the manager gate cleanly; the new Connect will serialize behind it.
         Volatile.Write(ref _userDisconnected, 0);
+        SetLastRecoveryServer(null);
         if (Volatile.Read(ref _enabled) == 0)
         {
             Interlocked.Exchange(ref _signalPending, 0);
@@ -168,6 +179,30 @@ public sealed class VpnReconnectCoordinator : IDisposable
 
         // Otherwise a manual Connect cancels the service's own pending retry.
         CancelActiveRecovery();
+    }
+
+    private void OnManagerStateChanged(object? sender, VpnConnectionState state)
+    {
+        if (state == VpnConnectionState.Connected && _manager.CurrentServer is { } server)
+        {
+            SetLastRecoveryServer(server);
+        }
+    }
+
+    private void SetLastRecoveryServer(VpnServer? server)
+    {
+        lock (_recoverySync)
+        {
+            _lastRecoveryServer = server;
+        }
+    }
+
+    private VpnServer? GetLastRecoveryServer()
+    {
+        lock (_recoverySync)
+        {
+            return _lastRecoveryServer;
+        }
     }
 
     private void CancelActiveRecovery()
@@ -256,10 +291,10 @@ public sealed class VpnReconnectCoordinator : IDisposable
     {
         // The real manager clears CurrentServer after a failed reconnect. Keep the
         // original target so later attempts do not accidentally terminate without a server.
-        var target = _manager.CurrentServer ?? _lastRecoveryServer;
+        var target = _manager.CurrentServer ?? GetLastRecoveryServer();
         if (target is not null)
         {
-            _lastRecoveryServer = target;
+            SetLastRecoveryServer(target);
         }
         var attemptedServerIds = new HashSet<string>(StringComparer.Ordinal);
         if (target is not null)
@@ -305,13 +340,13 @@ public sealed class VpnReconnectCoordinator : IDisposable
                     }
                 }
 
-                target ??= _manager.CurrentServer ?? _lastRecoveryServer;
+                target ??= _manager.CurrentServer ?? GetLastRecoveryServer();
                 if (target is null)
                 {
                     return false;
                 }
 
-                _lastRecoveryServer = target;
+                SetLastRecoveryServer(target);
 
                 try
                 {
@@ -359,6 +394,11 @@ public sealed class VpnReconnectCoordinator : IDisposable
         {
             _intentSource.ConnectRequested -= OnUserConnectRequested;
             _intentSource.DisconnectRequested -= OnUserDisconnectRequested;
+        }
+
+        if (_serviceManager is not null)
+        {
+            _serviceManager.State.StateChanged -= OnManagerStateChanged;
         }
 
         _lifetime.Cancel();
