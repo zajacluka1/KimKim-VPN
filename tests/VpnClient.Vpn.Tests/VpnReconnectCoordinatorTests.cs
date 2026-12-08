@@ -62,6 +62,8 @@ internal sealed class ScriptedConnectionManager : IVpnConnectionManager, IUserIn
 
     public bool BlockReconnectUntilCanceled { get; set; }
 
+    public TaskCompletionSource? ContinueReconnect { get; set; }
+
     public bool ReconnectWasCanceled { get; private set; }
 
     public event EventHandler? ConnectRequested;
@@ -113,6 +115,11 @@ internal sealed class ScriptedConnectionManager : IVpnConnectionManager, IUserIn
                 ReconnectWasCanceled = true;
                 throw;
             }
+        }
+
+        if (ContinueReconnect is { } continueReconnect)
+        {
+            await continueReconnect.Task.WaitAsync(cancellationToken);
         }
 
         cancellationToken.ThrowIfCancellationRequested();
@@ -232,6 +239,40 @@ public class VpnReconnectCoordinatorTests : IDisposable
             manager.ReconnectedWith,
             first => Assert.Equal(original.Id, first.Id),
             second => Assert.Equal(alternative.Id, second.Id));
+    }
+
+    [Fact]
+    public async Task Recovery_ownership_handoff_waits_for_in_flight_manager_operation_without_canceling_it()
+    {
+        var reconnectStarted = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var continueReconnect = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var server = MakeServer("service-live");
+        var manager = new ScriptedConnectionManager
+        {
+            CurrentServer = server,
+            State = VpnConnectionState.Error,
+            ReconnectStarted = reconnectStarted,
+            ContinueReconnect = continueReconnect,
+        };
+        using var coordinator = new VpnReconnectCoordinator(
+            manager,
+            nextServerProvider: () => null,
+            NullLogger<VpnReconnectCoordinator>.Instance,
+            backoffOverride: [TimeSpan.FromMilliseconds(10)]);
+
+        coordinator.OnLinkLost();
+        await reconnectStarted.Task.WaitAsync(TimeSpan.FromSeconds(5));
+
+        var handoff = coordinator.SetEnabledAsync(false);
+        await Task.Delay(50);
+        Assert.False(handoff.IsCompleted);
+
+        continueReconnect.SetResult();
+        await handoff.WaitAsync(TimeSpan.FromSeconds(5));
+
+        Assert.Equal(1, manager.ReconnectCalls);
+        Assert.Equal(VpnConnectionState.Connected, manager.State);
+        Assert.False(manager.ReconnectWasCanceled);
     }
 
     [Fact]
