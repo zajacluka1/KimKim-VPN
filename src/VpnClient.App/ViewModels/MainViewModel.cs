@@ -1,4 +1,5 @@
 using System.Collections.ObjectModel;
+using System.Net.Http;
 using VpnClient.App.Localization;
 using VpnClient.App.Mvvm;
 using VpnClient.App.Services;
