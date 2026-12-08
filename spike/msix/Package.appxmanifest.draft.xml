@@ -1,0 +1,89 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  Stage-1 MSIX spike: DRAFT manifest for KimKim VPN (Store distribution).
+
+  Status: hand-written skeleton for the desktop6:Service / startupTask /
+  runFullTrust combination. Schema must be validated against the Windows SDK
+  10.0.26100 appxmanifest.xsd when the first real package is assembled
+  (makeappx.exe validates on pack). Identity Publisher must match the Partner
+  Center account; logo assets placeholder.
+
+  Key decisions encoded here:
+  - Windows service hosts the VPN engine (SYSTEM, auto start) -> no UAC per run.
+  - startupTask (not HKCU Run - virtualized under MSIX).
+  - MinVersion 19041 (practical floor; desktop6 extensions documented 1809+).
+-->
+<Package
+  xmlns="http://schemas.microsoft.com/appx/manifest/foundation/windows10"
+  xmlns:uap="http://schemas.microsoft.com/appx/manifest/uap/windows10"
+  xmlns:uap5="http://schemas.microsoft.com/appx/manifest/uap/windows10/5"
+  xmlns:uap10="http://schemas.microsoft.com/appx/manifest/uap/windows10/10"
+  xmlns:rescap="http://schemas.microsoft.com/appx/manifest/foundation/windows10/restrictedcapabilities"
+  xmlns:desktop6="http://schemas.microsoft.com/appx/manifest/desktop/windows10/6">
+
+  <Identity
+    Name="KimKimVPN"
+    Publisher="CN=PUBLISHER-FROM-PARTNER-CENTER"
+    Version="0.1.0.0"
+    ProcessorArchitecture="x64" />
+
+  <Properties>
+    <DisplayName>KimKim VPN</DisplayName>
+    <PublisherDisplayName>KimKim</PublisherDisplayName>
+    <Logo>assets\StoreLogo.png</Logo>
+  </Properties>
+
+  <Dependencies>
+    <TargetDeviceFamily Name="Windows.Desktop" MinVersion="10.0.19041.0" MaxVersionTested="10.0.26100.0" />
+  </Dependencies>
+
+  <Resources>
+    <Resource Language="en-US" />
+    <Resource Language="es-ES" />
+  </Resources>
+
+  <Applications>
+    <Application Id="KimKimApp"
+      Executable="VpnClient.App\VpnClient.App.exe"
+      EntryPoint="Windows.FullTrustApplication">
+      <uap:VisualElements
+        DisplayName="KimKim VPN"
+        Description="KimKim VPN"
+        BackgroundColor="transparent"
+        Square150x150Logo="assets\Square150x150Logo.png"
+        Square44x44Logo="assets\Square44x44Logo.png" />
+      <Extensions>
+
+        <!-- Privileged engine host: SYSTEM service, installed by package deployment. -->
+        <desktop6:Extension
+          Category="windows.service"
+          Executable="VpnClient.Service\VpnClient.Service.exe"
+          EntryPoint="Windows.FullTrustApplication">
+          <desktop6:Service
+            Name="KimKimVpnService"
+            StartupType="auto"
+            StartAccount="localSystem" />
+        </desktop6:Extension>
+
+        <!-- Autostart: replaces HKCU Run (virtualized and dead under MSIX). -->
+        <uap5:Extension
+          Category="windows.startupTask"
+          Executable="VpnClient.App\VpnClient.App.exe"
+          EntryPoint="Windows.FullTrustApplication">
+          <uap5:StartupTask
+            TaskId="KimKimAutostart"
+            Enabled="false"
+            DisplayName="KimKim VPN" />
+        </uap5:Extension>
+
+      </Extensions>
+    </Application>
+  </Applications>
+
+  <Capabilities>
+    <rescap:Capability Name="runFullTrust" />
+    <!-- Требуются для desktop6:Service (MSIX-служба движка). -->
+    <rescap:Capability Name="packagedServices" />
+    <rescap:Capability Name="localSystemServices" />
+  </Capabilities>
+</Package>

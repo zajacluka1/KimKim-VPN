@@ -1,0 +1,98 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  Microsoft Store submission manifest (build: powershell -File build/publish.ps1 -Store).
+
+  Identity values come from Partner Center > Product management > App identity and are
+  case-sensitive:
+    Package/Identity/Name                    KimKim.KimKim-VPN
+    Package/Identity/Publisher               CN=4E59C89B-0B3A-4BF7-ACAE-8462E74F63A7
+    Package/Properties/PublisherDisplayName  KimKim
+    Package/Properties/DisplayName           KimKim - VPN
+
+  Package/Properties/DisplayName must be a name reserved for this app (Partner Center >
+  Product management > Manage app names), exactly as reserved, spaces and punctuation
+  included; otherwise package validation fails with "uses a display name that you have
+  not reserved".
+
+  - The package is uploaded unsigned: the Store signs it during publishing.
+  - Version: the first part cannot be 0 and the fourth part is reserved by the Store
+    (keep it 0). Raise the version for every new submission.
+  - Sideload and dev installs use Package.appxmanifest.draft.xml (same package layout;
+    publish.ps1 -Sign substitutes the dev certificate Publisher).
+  - The restricted capabilities below require approval in Partner Center.
+-->
+<Package
+  xmlns="http://schemas.microsoft.com/appx/manifest/foundation/windows10"
+  xmlns:uap="http://schemas.microsoft.com/appx/manifest/uap/windows10"
+  xmlns:uap5="http://schemas.microsoft.com/appx/manifest/uap/windows10/5"
+  xmlns:uap10="http://schemas.microsoft.com/appx/manifest/uap/windows10/10"
+  xmlns:rescap="http://schemas.microsoft.com/appx/manifest/foundation/windows10/restrictedcapabilities"
+  xmlns:desktop6="http://schemas.microsoft.com/appx/manifest/desktop/windows10/6"
+  IgnorableNamespaces="uap uap5 uap10 rescap desktop6">
+
+  <Identity
+    Name="KimKim.KimKim-VPN"
+    Publisher="CN=4E59C89B-0B3A-4BF7-ACAE-8462E74F63A7"
+    Version="1.0.1.0"
+    ProcessorArchitecture="x64" />
+
+  <Properties>
+    <DisplayName>KimKim - VPN</DisplayName>
+    <PublisherDisplayName>KimKim</PublisherDisplayName>
+    <Logo>assets\StoreLogo.png</Logo>
+  </Properties>
+
+  <Dependencies>
+    <TargetDeviceFamily Name="Windows.Desktop" MinVersion="10.0.19041.0" MaxVersionTested="10.0.26100.0" />
+  </Dependencies>
+
+  <Resources>
+    <Resource Language="en-US" />
+    <Resource Language="es-ES" />
+  </Resources>
+
+  <Applications>
+    <Application Id="KimKimApp"
+      Executable="VpnClient.App\VpnClient.App.exe"
+      EntryPoint="Windows.FullTrustApplication">
+      <uap:VisualElements
+        DisplayName="KimKim VPN"
+        Description="KimKim VPN"
+        BackgroundColor="transparent"
+        Square150x150Logo="assets\Square150x150Logo.png"
+        Square44x44Logo="assets\Square44x44Logo.png" />
+      <Extensions>
+
+        <!-- Privileged engine host: SYSTEM service, installed by package deployment. -->
+        <desktop6:Extension
+          Category="windows.service"
+          Executable="VpnClient.Service\VpnClient.Service.exe"
+          EntryPoint="Windows.FullTrustApplication">
+          <desktop6:Service
+            Name="KimKimVpnService"
+            StartupType="auto"
+            StartAccount="localSystem" />
+        </desktop6:Extension>
+
+        <!-- Autostart: replaces HKCU Run (virtualized and dead under MSIX). -->
+        <uap5:Extension
+          Category="windows.startupTask"
+          Executable="VpnClient.App\VpnClient.App.exe"
+          EntryPoint="Windows.FullTrustApplication">
+          <uap5:StartupTask
+            TaskId="KimKimAutostart"
+            Enabled="false"
+            DisplayName="KimKim VPN" />
+        </uap5:Extension>
+
+      </Extensions>
+    </Application>
+  </Applications>
+
+  <Capabilities>
+    <rescap:Capability Name="runFullTrust" />
+    <!-- Required for desktop6:Service (engine host service). -->
+    <rescap:Capability Name="packagedServices" />
+    <rescap:Capability Name="localSystemServices" />
+  </Capabilities>
+</Package>

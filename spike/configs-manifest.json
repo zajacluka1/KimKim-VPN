@@ -1,0 +1,67 @@
+[
+  {
+    "format": "ss:tcp:none",
+    "country": "de",
+    "config": "ss-tcp-none.json"
+  },
+  {
+    "format": "trojan:tcp:none",
+    "country": "de",
+    "config": "trojan-tcp-none.json"
+  },
+  {
+    "format": "trojan:tcp:tls",
+    "country": "hk",
+    "config": "trojan-tcp-tls.json"
+  },
+  {
+    "format": "vless:grpc:reality",
+    "country": "tr",
+    "config": "vless-grpc-reality.json"
+  },
+  {
+    "format": "vless:grpc:tls",
+    "country": "nl",
+    "config": "vless-grpc-tls.json"
+  },
+  {
+    "format": "vless:tcp:none",
+    "country": "de",
+    "config": "vless-tcp-none.json"
+  },
+  {
+    "format": "vless:tcp:reality",
+    "country": "de",
+    "config": "vless-tcp-reality.json"
+  },
+  {
+    "format": "vless:tcp:tls",
+    "country": "de",
+    "config": "vless-tcp-tls.json"
+  },
+  {
+    "format": "vless:ws:tls",
+    "country": "de",
+    "config": "vless-ws-tls.json"
+  },
+  {
+    "format": "vmess:tcp:none",
+    "country": "de",
+    "config": "vmess-tcp-none.json"
+  },
+  {
+    "format": "vmess:tcp:tls",
+    "country": "de",
+    "config": "vmess-tcp-tls.json"
+  },
+  {
+    "format": "vmess:ws:none",
+    "country": "hk",
+    "config": "vmess-ws-none.json"
+  },
+  {
+    "format": "vmess:ws:tls",
+    "country": "de",
+    "config": "vmess-ws-tls.json"
+  }
+]
