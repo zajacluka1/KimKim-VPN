@@ -50,12 +50,19 @@ public sealed class FakeConnectionManager : IVpnConnectionManager
 
     public int DisconnectCalls { get; private set; }
 
+    public TimeSpan ConnectDelay { get; set; }
+
     /// <summary>Все попытки подключения, включая неудачные.</summary>
     public List<string> ConnectAttempts { get; } = [];
 
-    public Task ConnectAsync(VpnServer server, CancellationToken cancellationToken = default)
+    public async Task ConnectAsync(VpnServer server, CancellationToken cancellationToken = default)
     {
         ConnectAttempts.Add(server.Id);
+        if (ConnectDelay > TimeSpan.Zero)
+        {
+            await Task.Delay(ConnectDelay, cancellationToken);
+        }
+
         if (FailServerIds.Contains(server.Id))
         {
             throw new VpnException(new VpnError(
@@ -65,7 +72,6 @@ public sealed class FakeConnectionManager : IVpnConnectionManager
         ConnectedWith.Add(server);
         CurrentServer = server;
         State.Force(VpnConnectionState.Connected);
-        return Task.CompletedTask;
     }
 
     public Task DisconnectAsync(CancellationToken cancellationToken = default)
