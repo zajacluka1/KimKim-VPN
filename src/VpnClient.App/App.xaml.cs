@@ -34,6 +34,7 @@ public partial class App : System.Windows.Application
     private MainWindow? _mainWindow;
     private MainViewModel? _mainViewModel;
     private string? _directExitIp;
+    private readonly CancellationTokenSource _lifetimeCts = new();
 
     /// <summary>false только когда пользователь явно завершил приложение через «Выход».</summary>
     public bool AllowWindowClose { get; private set; }
@@ -170,7 +171,7 @@ public partial class App : System.Windows.Application
         _mainWindow.Show();
 
         _ = SafeFireAndForget(_mainViewModel.InitializeAsync(), logger, "view model init");
-        _ = SafeFireAndForget(TryUpgradeToServiceAsync(router, state, resolver, logger), logger, "service upgrade");
+        _ = SafeFireAndForget(TryUpgradeToServiceAsync(router, state, resolver, logger, _lifetimeCts.Token), logger, "service upgrade");
     }
 
     /// <summary>Аварийный журнал: необработанные исключения UI-потока, домена и задач.</summary>
@@ -355,27 +356,57 @@ public partial class App : System.Windows.Application
         ConnectionManagerRouter router,
         VpnStateMachine state,
         IConfigurationResolver resolver,
-        ILogger<App> logger)
+        ILogger<App> logger,
+        CancellationToken cancellationToken)
     {
-        try
+        // The service may start later than the GUI (for example after Windows service recovery).
+        // Keep retrying until a working IPC channel has been established.
+        while (!cancellationToken.IsCancellationRequested)
         {
-            var client = new VpnServiceIpcClient("kimkim-vpn-service");
-            await client.ConnectAsync(TimeSpan.FromSeconds(2));
-            var remote = new RemoteVpnConnectionManager(client, state, resolver);
-            remote.SnapshotReceived += (_, snapshot) => DispatchOnUi(() => _mainViewModel!.OnSnapshot(snapshot));
-            if (await router.TryUpgradeAsync(remote))
+            VpnServiceIpcClient? client = null;
+            RemoteVpnConnectionManager? remote = null;
+            try
             {
-                logger.LogInformation("Upgraded to service-backed connection manager (IPC)");
+                client = new VpnServiceIpcClient("kimkim-vpn-service");
+                await client.ConnectAsync(TimeSpan.FromSeconds(3), cancellationToken);
+                remote = new RemoteVpnConnectionManager(client, state, resolver);
+                remote.SetActive(false);
+                remote.SnapshotReceived += (_, snapshot) => DispatchOnUi(() => _mainViewModel?.OnSnapshot(snapshot));
+
+                if (await router.TryUpgradeAsync(remote))
+                {
+                    logger.LogInformation("Upgraded to service-backed connection manager (IPC)");
+                }
+                else
+                {
+                    logger.LogInformation("VPN service reachable; service upgrade deferred until local tunnel disconnects");
+                    router.DeferUpgrade(remote);
+                }
+
+                return;
             }
-            else
+            catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
             {
-                logger.LogInformation("Service reachable; upgrade deferred until disconnect");
-                router.DeferUpgrade(remote);
+                remote?.Dispose();
+                if (remote is null && client is not null)
+                {
+                    await client.DisposeAsync();
+                }
+
+                return;
             }
-        }
-        catch (Exception ex) when (ex is TimeoutException or IOException or OperationCanceledException)
-        {
-            logger.LogWarning("VPN service not available, staying on in-process engine: {Message}", ex.Message);
+            catch (Exception ex) when (ex is TimeoutException or IOException or OperationCanceledException)
+            {
+                remote?.Dispose();
+                if (remote is null && client is not null)
+                {
+                    await client.DisposeAsync();
+                }
+
+                logger.LogWarning("VPN service not available yet; retrying discovery: {Message}", ex.Message);
+            }
+
+            await Task.Delay(TimeSpan.FromSeconds(10), cancellationToken);
         }
     }
 
@@ -405,6 +436,7 @@ public partial class App : System.Windows.Application
 
     protected override void OnExit(ExitEventArgs e)
     {
+        _lifetimeCts.Cancel();
         _tray?.Dispose();
         _mainViewModel?.Dispose();
         if (_host is not null)
