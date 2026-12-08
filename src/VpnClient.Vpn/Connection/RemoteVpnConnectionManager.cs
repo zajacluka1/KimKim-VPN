@@ -10,17 +10,17 @@ using VpnClient.Vpn.Monitoring;
 
 namespace VpnClient.Vpn.Connection;
 
-/// <summary>
-/// Реализация IVpnConnectionManager на стороне GUI: команды уходят в службу
-/// по IPC, состояние синхронизируется событиями службы (единая машина
-/// состояний остаётся источником истины — ТЗ §6.3).
-/// </summary>
-public sealed class RemoteVpnConnectionManager : IVpnConnectionManager, IDisposable
+public sealed class RemoteVpnConnectionManager : IVpnConnectionManager, IConnectionManagerActivation, IDisposable
 {
+    private static readonly TimeSpan IpcConnectTimeout = TimeSpan.FromSeconds(3);
     private readonly VpnServiceIpcClient _client;
     private readonly VpnStateMachine _localState;
     private readonly IConfigurationResolver _resolver;
     private readonly TimeSpan _requestTimeout;
+    private readonly SemaphoreSlim _syncGate = new(1, 1);
+    private int _syncedGeneration = -1;
+    private int _active = 1;
+    private int _disposed;
 
     public RemoteVpnConnectionManager(
         VpnServiceIpcClient client,
@@ -33,14 +33,26 @@ public sealed class RemoteVpnConnectionManager : IVpnConnectionManager, IDisposa
         _resolver = resolver;
         _requestTimeout = requestTimeout ?? TimeSpan.FromSeconds(40);
         _client.EventReceived += OnEventReceived;
+        _client.Disconnected += OnDisconnected;
     }
 
     public VpnServer? CurrentServer { get; private set; }
 
-    /// <summary>Снимок монитора службы (трафик/состояние линии) — для GUI.</summary>
     public event EventHandler<MonitorSnapshot>? SnapshotReceived;
 
     public event EventHandler<VpnConnectionState>? StateChanged;
+
+    public void SetActive(bool active)
+    {
+        Interlocked.Exchange(ref _active, active ? 1 : 0);
+        if (!active)
+        {
+            return;
+        }
+
+        // Force a state sync on next operation after reactivation.
+        _syncedGeneration = -1;
+    }
 
     public async Task ConnectAsync(VpnServer server, CancellationToken cancellationToken = default)
     {
@@ -53,22 +65,19 @@ public sealed class RemoteVpnConnectionManager : IVpnConnectionManager, IDisposa
                 isRetryable: false));
         }
 
-        var response = await SendAsync(
-            IpcCommands.Connect,
-            new ConnectRequestDto(server, configuration),
-            cancellationToken);
+        var response = await SendAsync(IpcCommands.Connect, new ConnectRequestDto(server, configuration), cancellationToken)
+            .ConfigureAwait(false);
         EnsureOk(response);
         CurrentServer = server;
     }
 
     public async Task DisconnectAsync(CancellationToken cancellationToken = default)
     {
-        var response = await SendAsync(IpcCommands.Disconnect, null, cancellationToken);
+        var response = await SendAsync(IpcCommands.Disconnect, null, cancellationToken).ConfigureAwait(false);
         EnsureOk(response);
         CurrentServer = null;
     }
 
-    /// <summary>Служебная сторона выполняет безопасное переключение внутри connect.</summary>
     public Task ReconnectAsync(VpnServer server, CancellationToken cancellationToken = default)
         => ConnectAsync(server, cancellationToken);
 
@@ -77,7 +86,7 @@ public sealed class RemoteVpnConnectionManager : IVpnConnectionManager, IDisposa
 
     public async Task<ConnectionStatistics?> GetConnectionStatisticsAsync(CancellationToken cancellationToken = default)
     {
-        var response = await SendAsync(IpcCommands.Statistics, null, cancellationToken);
+        var response = await SendAsync(IpcCommands.Statistics, null, cancellationToken).ConfigureAwait(false);
         EnsureOk(response);
         if (response.Payload is not { } payload || payload.ValueKind == JsonValueKind.Null)
         {
@@ -92,23 +101,52 @@ public sealed class RemoteVpnConnectionManager : IVpnConnectionManager, IDisposa
     {
         try
         {
-            return await _client.SendAsync(command, payload, _requestTimeout, cancellationToken);
+            await _client.EnsureConnectedAsync(IpcConnectTimeout, cancellationToken).ConfigureAwait(false);
+            await SynchronizeStateAsync(cancellationToken).ConfigureAwait(false);
+            return await _client.SendAsync(command, payload, _requestTimeout, cancellationToken).ConfigureAwait(false);
         }
-        catch (IOException ex)
+        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+        {
+            throw;
+        }
+        catch (Exception ex) when (ex is IOException or TimeoutException or ObjectDisposedException or TaskCanceledException)
         {
             throw new VpnException(new VpnError(
                 VpnErrorCode.EngineUnavailable,
                 "VPN service is unavailable",
-                $"IPC transport failure: {ex.Message}",
+                $"IPC transport failure while executing '{command}': {ex.Message}",
                 isRetryable: true), ex);
         }
-        catch (TimeoutException ex)
+    }
+
+    private async Task SynchronizeStateAsync(CancellationToken cancellationToken)
+    {
+        var generation = _client.ConnectionGeneration;
+        if (_syncedGeneration == generation)
         {
-            throw new VpnException(new VpnError(
-                VpnErrorCode.EngineUnavailable,
-                "VPN service is not responding",
-                $"IPC command '{command}' timed out",
-                isRetryable: true), ex);
+            return;
+        }
+
+        await _syncGate.WaitAsync(cancellationToken).ConfigureAwait(false);
+        try
+        {
+            generation = _client.ConnectionGeneration;
+            if (_syncedGeneration == generation)
+            {
+                return;
+            }
+
+            var response = await _client.SendAsync(IpcCommands.State, null, _requestTimeout, cancellationToken)
+                .ConfigureAwait(false);
+            EnsureOk(response);
+            var state = ParseState(response.Payload?.GetString() ?? string.Empty);
+            _localState.Force(state);
+            _syncedGeneration = generation;
+            StateChanged?.Invoke(this, state);
+        }
+        finally
+        {
+            _syncGate.Release();
         }
     }
 
@@ -127,11 +165,27 @@ public sealed class RemoteVpnConnectionManager : IVpnConnectionManager, IDisposa
         }
     }
 
+    private void OnDisconnected(object? sender, EventArgs e)
+    {
+        _syncedGeneration = -1;
+        if (Volatile.Read(ref _active) == 1 && Volatile.Read(ref _disposed) == 0)
+        {
+            _localState.Force(VpnConnectionState.Error);
+            StateChanged?.Invoke(this, VpnConnectionState.Error);
+        }
+    }
+
     private void OnEventReceived(object? sender, IpcEnvelope envelope)
     {
+        if (Volatile.Read(ref _active) == 0 || Volatile.Read(ref _disposed) != 0)
+        {
+            return;
+        }
+
         if (envelope.Event == IpcEvents.State && envelope.Payload is { } statePayload)
         {
             var state = ParseState(statePayload.GetString() ?? string.Empty);
+            _syncedGeneration = _client.ConnectionGeneration;
             _localState.Force(state);
             StateChanged?.Invoke(this, state);
         }
@@ -150,5 +204,16 @@ public sealed class RemoteVpnConnectionManager : IVpnConnectionManager, IDisposa
             ? state
             : VpnConnectionState.Error;
 
-    public void Dispose() => _client.EventReceived -= OnEventReceived;
+    public void Dispose()
+    {
+        if (Interlocked.Exchange(ref _disposed, 1) != 0)
+        {
+            return;
+        }
+
+        _client.EventReceived -= OnEventReceived;
+        _client.Disconnected -= OnDisconnected;
+        _syncGate.Dispose();
+        _ = _client.DisposeAsync();
+    }
 }
