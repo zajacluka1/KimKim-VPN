@@ -6,31 +6,30 @@ using System.Text;
 
 namespace VpnClient.Ipc;
 
-/// <summary>Проверка подключившегося к pipe клиента (ревью: ACL пускает всех Authenticated Users).</summary>
+/// <summary>Validates that the named-pipe client is the exact packaged GUI executable.</summary>
 public interface IPipePeerValidator
 {
     bool IsAllowed(NamedPipeServerStream pipe);
 }
 
 /// <summary>
-/// Допускает только процессы, запущенные из указанного каталога (наш пакет).
-/// Идентификация по образу процесса клиента pipe.
+/// Accepts only the one GUI executable installed beside the packaged service.
+/// A directory-prefix check would also trust every other EXE placed under the package root.
 /// </summary>
-public sealed class ProcessImagePeerValidator(string allowedBaseDirectory) : IPipePeerValidator
+public sealed class ProcessImagePeerValidator(string allowedClientImagePath) : IPipePeerValidator
 {
     private const uint ProcessQueryLimitedInformation = 0x1000;
 
     /// <summary>
-    /// Каталог, из которого запущен GUI, для ручного запуска службы при отладке IPC
-    /// (в пакете каталог определяется по расположению службы, переменная не нужна).
+    /// Package root for local development. The expected GUI executable is resolved as
+    /// VpnClient.App\\VpnClient.App.exe below this directory.
     /// </summary>
     public const string AllowedDirectoryVariable = "KIMKIM_IPC_ALLOWED_DIR";
 
-    /// <summary>Разрешённый каталог с завершающим разделителем.</summary>
-    private readonly string _allowedRoot = NormalizeRoot(allowedBaseDirectory);
+    private readonly string _allowedImagePath = NormalizeImagePath(allowedClientImagePath);
 
-    /// <summary>Разрешённый каталог — для журнала службы при диагностике подключений.</summary>
-    public string AllowedRoot => _allowedRoot;
+    /// <summary>Exact GUI image path accepted by the service.</summary>
+    public string AllowedImagePath => _allowedImagePath;
 
     public bool IsAllowed(NamedPipeServerStream pipe)
     {
@@ -41,8 +40,7 @@ public sealed class ProcessImagePeerValidator(string allowedBaseDirectory) : IPi
                 return false;
             }
 
-            var process = Process.GetProcessById((int)pid);
-            var image = GetFullImageName(process);
+            var image = GetFullImageName(pid);
             return image is not null && IsAllowedImage(image);
         }
         catch (Exception ex) when (ex is ArgumentException or Win32Exception or InvalidOperationException or IOException)
@@ -51,17 +49,17 @@ public sealed class ProcessImagePeerValidator(string allowedBaseDirectory) : IPi
         }
     }
 
-    /// <summary>Правило доступа: образ процесса обязан лежать внутри разрешённого каталога.</summary>
+    /// <summary>The process image must resolve to the exact packaged GUI path.</summary>
     public bool IsAllowedImage(string imagePath)
     {
-        if (string.IsNullOrEmpty(imagePath))
+        if (string.IsNullOrWhiteSpace(imagePath))
         {
             return false;
         }
 
         try
         {
-            return Path.GetFullPath(imagePath).StartsWith(_allowedRoot, StringComparison.OrdinalIgnoreCase);
+            return string.Equals(NormalizeImagePath(imagePath), _allowedImagePath, StringComparison.OrdinalIgnoreCase);
         }
         catch (Exception ex) when (ex is ArgumentException or NotSupportedException or PathTooLongException)
         {
@@ -70,28 +68,32 @@ public sealed class ProcessImagePeerValidator(string allowedBaseDirectory) : IPi
     }
 
     /// <summary>
-    /// Валидатор для службы: в пакете VpnClient.App\ (GUI) и VpnClient.Service\ (служба) —
-    /// вложенные каталоги корня пакета, значит GUI лежит в родительском каталоге службы.
-    /// Переопределение — для ручного запуска службы при отладке IPC.
+    /// In an MSIX layout, the GUI and service are sibling directories under the package root.
+    /// The debug override names that root, not an arbitrary collection of trusted executables.
     /// </summary>
     public static ProcessImagePeerValidator ForServiceDirectory(string serviceDirectory, string? allowedDirectoryOverride = null)
     {
+        string packageRoot;
         if (!string.IsNullOrWhiteSpace(allowedDirectoryOverride))
         {
-            return new ProcessImagePeerValidator(allowedDirectoryOverride);
+            packageRoot = allowedDirectoryOverride;
+        }
+        else
+        {
+            var trimmed = serviceDirectory.TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar);
+            packageRoot = Path.GetDirectoryName(trimmed) ?? serviceDirectory;
         }
 
-        var trimmed = serviceDirectory.TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar);
-        return new ProcessImagePeerValidator(Path.GetDirectoryName(trimmed) ?? serviceDirectory);
+        return new ProcessImagePeerValidator(
+            Path.Combine(packageRoot, "VpnClient.App", "VpnClient.App.exe"));
     }
 
-    private static string NormalizeRoot(string directory)
-        => Path.GetFullPath(directory).TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar)
-            + Path.DirectorySeparatorChar;
+    private static string NormalizeImagePath(string path)
+        => Path.GetFullPath(path).TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar);
 
-    private static string? GetFullImageName(Process process)
+    private static string? GetFullImageName(uint processId)
     {
-        var handle = OpenProcess(ProcessQueryLimitedInformation, false, (uint)process.Id);
+        var handle = OpenProcess(ProcessQueryLimitedInformation, false, processId);
         if (handle == IntPtr.Zero)
         {
             return null;
@@ -99,7 +101,12 @@ public sealed class ProcessImagePeerValidator(string allowedBaseDirectory) : IPi
 
         try
         {
-            var buffer = new StringBuilder(1024);
+            if (GetProcessId(handle) != processId)
+            {
+                return null;
+            }
+
+            var buffer = new StringBuilder(32768);
             var size = (uint)buffer.Capacity;
             return QueryFullProcessImageName(handle, 0, buffer, ref size) ? buffer.ToString() : null;
         }
@@ -114,6 +121,9 @@ public sealed class ProcessImagePeerValidator(string allowedBaseDirectory) : IPi
 
     [DllImport("kernel32.dll", SetLastError = true)]
     private static extern IntPtr OpenProcess(uint desiredAccess, bool inheritHandle, uint processId);
+
+    [DllImport("kernel32.dll", SetLastError = true)]
+    private static extern uint GetProcessId(IntPtr process);
 
     [DllImport("kernel32.dll", CharSet = CharSet.Unicode, SetLastError = true)]
     private static extern bool QueryFullProcessImageName(IntPtr process, uint flags, StringBuilder imageName, ref uint size);
