@@ -1,6 +1,6 @@
 # KimKim VPN
 
-Легковесный VPN-клиент для Windows 10/11 x64: C# / .NET 8 / WPF.
+Легковесный VPN-клиент для Windows 10/11 x64: C# / .NET 10 LTS / WPF.
 Каталог серверов получается из внешнего источника, туннель устанавливается
 open-source движком, привилегированные операции выполняет SYSTEM-служба.
 
@@ -25,7 +25,7 @@ VpnClient.slnx
 
 ## Сборка и запуск (разработка)
 
-Требуется .NET 8 SDK, Windows 10/11 x64.
+Требуется .NET 10 SDK, Windows 10/11 x64.
 
 ```
 dotnet build VpnClient.slnx
