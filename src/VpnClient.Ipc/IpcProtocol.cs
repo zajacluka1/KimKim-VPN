@@ -6,11 +6,16 @@ namespace VpnClient.Ipc;
 /// <summary>Кадрирование IPC: 4 байта длины (LE) + JSON-конверт. Без внешних зависимостей.</summary>
 public static class IpcProtocol
 {
-    private const int MaxFrameBytes = 4_000_000;
+    private const int MaxFrameBytes = 256 * 1024;
 
     public static async Task WriteAsync(Stream stream, IpcEnvelope envelope, CancellationToken cancellationToken)
     {
         var body = JsonSerializer.SerializeToUtf8Bytes(envelope);
+        if (body.Length <= 0 || body.Length > MaxFrameBytes)
+        {
+            throw new InvalidDataException($"IPC frame exceeds the {MaxFrameBytes}-byte limit.");
+        }
+
         var header = new byte[4];
         BinaryPrimitives.WriteInt32LittleEndian(header, body.Length);
         await stream.WriteAsync(header, cancellationToken);
@@ -39,7 +44,15 @@ public static class IpcProtocol
             return null;
         }
 
-        return JsonSerializer.Deserialize<IpcEnvelope>(body);
+        try
+        {
+            return JsonSerializer.Deserialize<IpcEnvelope>(body)
+                ?? throw new InvalidDataException("IPC frame contains a null envelope.");
+        }
+        catch (JsonException ex)
+        {
+            throw new InvalidDataException("IPC frame contains malformed JSON.", ex);
+        }
     }
 
     private static async Task<bool> ReadExactAsync(Stream stream, byte[] buffer, CancellationToken cancellationToken)
