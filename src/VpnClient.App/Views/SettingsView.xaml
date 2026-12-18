@@ -135,6 +135,11 @@
                                 <TextBlock Text="{loc:Str Version}" Style="{StaticResource FieldLabel}" VerticalAlignment="Center" Margin="0,0,16,0" />
                                 <TextBlock Grid.Column="1" Text="{Binding ProductVersion}" FontSize="14.5" FontWeight="SemiBold" VerticalAlignment="Center" />
                             </Grid>
+                            <StackPanel Margin="0,18,0,0">
+                                <TextBlock Text="{loc:Str ThirdPartyServerWarningTitle}" Style="{StaticResource FieldLabel}" />
+                                <TextBlock Text="{loc:Str ThirdPartyServerWarningBody}" Style="{StaticResource FieldHint}"
+                                           Margin="0,6,0,0" TextWrapping="Wrap" />
+                            </StackPanel>
                         </StackPanel>
                     </Border>
                 </StackPanel>
