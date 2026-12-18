@@ -12,7 +12,7 @@ namespace VpnClient.Vpn.Tests;
 /// </summary>
 public sealed class PeerValidatorTests
 {
-    private const string PackageRoot = @"C:\Program Files\WindowsApps\KimKim.KimKim-VPN_1.0.0.0_x64__zhvq60q6py7sy";
+    private const string PackageRoot = @"C:\Temp\KimKimVPN-package";
 
     private readonly string _pipeName = "kimkim-peer-" + Guid.NewGuid().ToString("N");
 
