@@ -29,12 +29,12 @@ internal sealed class WindowsChildProcessJob : IDisposable
         }
 
         var rawHandle = CreateJobObject(IntPtr.Zero, null);
-        var handle = new SafeJobObjectHandle(rawHandle);
-        if (handle.IsInvalid)
+        if (rawHandle == IntPtr.Zero)
         {
-            handle.Dispose();
             throw new Win32Exception(Marshal.GetLastWin32Error(), "Failed to create a process lifetime job.");
         }
+
+        var handle = new SafeJobObjectHandle(rawHandle);
 
         var job = new WindowsChildProcessJob(handle);
         try
