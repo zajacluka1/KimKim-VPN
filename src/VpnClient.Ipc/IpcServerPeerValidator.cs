@@ -41,6 +41,11 @@ public sealed class IpcServerPeerValidator
     public static IpcServerPeerValidator ForCurrentClientProcess(string? expectedServerImagePath = null)
     {
         var currentPackageFamilyName = ReadCurrentPackageFamilyName();
+        if (currentPackageFamilyName is null && IsUnderWindowsApps(AppContext.BaseDirectory))
+        {
+            throw new InvalidOperationException("The MSIX GUI process has no Package Family Name.");
+        }
+
         if (currentPackageFamilyName is not null)
         {
             var appDirectory = AppContext.BaseDirectory.TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar);
@@ -174,6 +179,20 @@ public sealed class IpcServerPeerValidator
 
         var buffer = new StringBuilder((int)length);
         return GetPackageFamilyName(process, ref length, buffer) == 0 ? buffer.ToString() : null;
+    }
+
+    private static bool IsUnderWindowsApps(string path)
+    {
+        try
+        {
+            return Path.GetFullPath(path)
+                .Split(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar)
+                .Any(part => string.Equals(part, "WindowsApps", StringComparison.OrdinalIgnoreCase));
+        }
+        catch (Exception ex) when (ex is ArgumentException or NotSupportedException or PathTooLongException)
+        {
+            return false;
+        }
     }
 
     private static string NormalizeImagePath(string path)
