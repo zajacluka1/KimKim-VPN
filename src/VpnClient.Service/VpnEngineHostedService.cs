@@ -36,6 +36,7 @@ public sealed class VpnEngineHostedService : BackgroundService
         VpnClient.Infrastructure.Storage.WindowsDirectorySecurity.RestrictToSystemAndAdministrators(dataDirectory);
         var runtimeDirectory = Path.Combine(dataDirectory, "runtime");
         VpnClient.Infrastructure.Storage.WindowsDirectorySecurity.RestrictToSystemAndAdministrators(runtimeDirectory);
+        RemoveStaleEngineConfiguration(runtimeDirectory);
 
         var generator = new SingBoxConfigGenerator();
         var resolver = new PushedConfigurationResolver();
@@ -138,6 +139,32 @@ public sealed class VpnEngineHostedService : BackgroundService
             reconnectCoordinator.Dispose();
             adapter.Dispose();
             monitor.Dispose();
+        }
+    }
+
+    /// <summary>
+    /// A service crash can leave the last generated configuration on disk. Remove
+    /// both the active file and its atomic-write temporary file before accepting IPC.
+    /// The runtime directory ACL is already restricted to SYSTEM and administrators.
+    /// </summary>
+    private void RemoveStaleEngineConfiguration(string runtimeDirectory)
+    {
+        foreach (var fileName in new[] { "config.json", "config.json.tmp" })
+        {
+            var path = Path.Combine(runtimeDirectory, fileName);
+            try
+            {
+                if (File.Exists(path))
+                {
+                    File.Delete(path);
+                    _logger.LogInformation("Removed stale VPN runtime file: {FileName}", fileName);
+                }
+            }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+            {
+                _logger.LogCritical(ex, "Unable to remove stale VPN runtime file {FileName}; refusing to start service", fileName);
+                throw new InvalidOperationException("The VPN service cannot start while stale runtime credentials remain on disk.", ex);
+            }
         }
     }
 }
