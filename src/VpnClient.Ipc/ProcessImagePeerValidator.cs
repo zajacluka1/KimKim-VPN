@@ -15,13 +15,10 @@ public interface IPipePeerValidator
 /// Accepts only the one GUI executable installed beside the packaged service.
 /// A directory-prefix check would also trust every other EXE placed under the package root.
 /// </summary>
-public sealed class ProcessImagePeerValidator(
-    string allowedClientImagePath,
-    bool requirePackageIdentity = false) : IPipePeerValidator
+public sealed class ProcessImagePeerValidator : IPipePeerValidator
 {
     private const uint ProcessQueryLimitedInformation = 0x1000;
     private const int ErrorInsufficientBuffer = 122;
-    private const string ExpectedPackageFamilyName = "KimKim.KimKim-VPN_zhvq60q6py7sy";
 
     /// <summary>
     /// Package root for local development. The expected GUI executable is resolved as
@@ -29,8 +26,17 @@ public sealed class ProcessImagePeerValidator(
     /// </summary>
     public const string AllowedDirectoryVariable = "KIMKIM_IPC_ALLOWED_DIR";
 
-    private readonly string _allowedImagePath = NormalizeImagePath(allowedClientImagePath);
-    private readonly bool _requirePackageIdentity = requirePackageIdentity;
+    private readonly string _allowedImagePath;
+    private readonly string? _expectedPackageFamilyName;
+
+    public ProcessImagePeerValidator(string allowedClientImagePath, bool requirePackageIdentity = false)
+    {
+        _allowedImagePath = NormalizeImagePath(allowedClientImagePath);
+        _expectedPackageFamilyName = requirePackageIdentity
+            ? ReadPackageFamilyName(GetCurrentProcess())
+                ?? throw new InvalidOperationException("The packaged VPN service has no Package Family Name.")
+            : null;
+    }
 
     /// <summary>Exact GUI image path accepted by the service.</summary>
     public string AllowedImagePath => _allowedImagePath;
@@ -44,11 +50,11 @@ public sealed class ProcessImagePeerValidator(
                 return false;
             }
 
-            var identity = GetProcessIdentity(pid, _requirePackageIdentity);
+            var identity = GetProcessIdentity(pid, _expectedPackageFamilyName is not null);
             return identity is not null
                 && IsAllowedImage(identity.Value.ImagePath)
-                && (!_requirePackageIdentity
-                    || string.Equals(identity.Value.PackageFamilyName, ExpectedPackageFamilyName, StringComparison.OrdinalIgnoreCase));
+                && (_expectedPackageFamilyName is null
+                    || string.Equals(identity.Value.PackageFamilyName, _expectedPackageFamilyName, StringComparison.OrdinalIgnoreCase));
         }
         catch (Exception ex) when (ex is ArgumentException or Win32Exception or InvalidOperationException or IOException)
         {
@@ -146,6 +152,9 @@ public sealed class ProcessImagePeerValidator(
     }
 
     private readonly record struct ProcessIdentity(string ImagePath, string? PackageFamilyName);
+
+    [DllImport("kernel32.dll")]
+    private static extern IntPtr GetCurrentProcess();
 
     [DllImport("kernel32.dll", SetLastError = true)]
     private static extern bool GetNamedPipeClientProcessId(Microsoft.Win32.SafeHandles.SafePipeHandle pipe, out uint clientProcessId);
