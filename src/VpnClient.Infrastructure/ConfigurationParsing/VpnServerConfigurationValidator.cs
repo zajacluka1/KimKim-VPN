@@ -139,7 +139,7 @@ public static class VpnServerConfigurationValidator
         }
     }
 
-    private static void ValidateHost(string? host)
+    private static void ValidateHost(string host)
     {
         ValidateRequiredText(host, "server host", MaxHostLength);
 
