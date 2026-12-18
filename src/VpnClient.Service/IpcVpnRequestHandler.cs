@@ -15,17 +15,20 @@ public sealed class IpcVpnRequestHandler : IIpcRequestHandler, IIpcClientSession
     private readonly PushedConfigurationResolver _resolver;
     private readonly VpnReconnectCoordinator _reconnectCoordinator;
     private readonly CancellationToken _serviceLifetimeToken;
+    private readonly IServerAddressResolver _addressResolver;
 
     public IpcVpnRequestHandler(
         VpnConnectionManager manager,
         PushedConfigurationResolver resolver,
         VpnReconnectCoordinator reconnectCoordinator,
-        CancellationToken serviceLifetimeToken)
+        CancellationToken serviceLifetimeToken,
+        IServerAddressResolver? addressResolver = null)
     {
         _manager = manager;
         _resolver = resolver;
         _reconnectCoordinator = reconnectCoordinator;
         _serviceLifetimeToken = serviceLifetimeToken;
+        _addressResolver = addressResolver ?? new SystemServerAddressResolver();
     }
 
     public Task OnClientDisconnectedAsync()
@@ -54,7 +57,29 @@ public sealed class IpcVpnRequestHandler : IIpcRequestHandler, IIpcClientSession
                         ex));
                 }
 
-                _resolver.Put(request.Server.ConfigurationReference, request.Configuration);
+                var operationToken = command == IpcCommands.Reconnect
+                    ? _serviceLifetimeToken
+                    : cancellationToken;
+
+                VpnServerConfiguration pinnedConfiguration;
+                try
+                {
+                    pinnedConfiguration = await ServerEndpointPinner.PinPublicAddressAsync(
+                        request.Configuration,
+                        _addressResolver,
+                        operationToken);
+                }
+                catch (InvalidDataException ex)
+                {
+                    throw new VpnException(new VpnError(
+                        VpnErrorCode.InvalidConfiguration,
+                        "Server configuration is invalid",
+                        ex.Message,
+                        isRetryable: false,
+                        ex));
+                }
+
+                _resolver.Put(request.Server.ConfigurationReference, pinnedConfiguration);
                 if (command == IpcCommands.Reconnect)
                 {
                     // A GUI pipe can disappear while recovery is running. Keep the
