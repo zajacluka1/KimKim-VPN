@@ -41,6 +41,17 @@ This document records the controls implemented in the `security/store-hardening`
 ### User privacy disclosure
 - The About page has English and Spanish disclosure that catalog servers are run by independent third parties, identifies connection metadata that operators may see, and states that KimKim does not operate or audit those servers or guarantee their retention/privacy practices.
 
+### External network requests and user privacy
+
+The current source code initiates the following outbound requests:
+
+- Catalog discovery and server subscriptions: `https://www.v2nodes.com/` and `https://www.v2nodes.com/subscriptions/country/{cc}/?key=...`. The catalogue provider can observe the public IP used to retrieve the catalogue and request timestamps.
+- Baseline public exit-IP capture before connecting: `https://api.ipify.org`.
+- Connectivity probes during tunnel verification/monitoring: `https://www.gstatic.com/generate_204`, `https://cp.cloudflare.com/generate_204`, `http://www.msftconnecttest.com/connecttest.txt`, and `http://204.79.197.200/`.
+- Exit-IP verification after connection: `https://api.ipify.org`, `https://icanhazip.com`, and `https://ipinfo.io/ip`.
+
+These services are operated independently from KimKim. They can observe the source IP of each request and its timing; the connectivity probes additionally reveal that the client is checking reachability. Some probes are plain HTTP by design (connectivity-only endpoints); they do not carry VPN credentials, but their request metadata is observable. The in-app warning communicates these categories without exposing internal provider names in the UI. Re-check this list whenever the probing or catalog code changes.
+
 ## GitHub Actions controls
 
 The `.github/workflows/security-hardening.yml` workflow adds:
