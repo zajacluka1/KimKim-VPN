@@ -27,8 +27,8 @@ if ($Store -and $Sign) { Fail "-Store and -Sign are mutually exclusive: the Stor
 
 # 1. SDK .NET 10.
 $sdk10 = dotnet --list-sdks 2>$null | Where-Object { $_ -match "^10\." }
-if (-not $sdk8) { Fail ".NET 10 SDK not found" }
-Write-Host "SDK: $($sdk8[0])"
+if (-not $sdk10) { Fail ".NET 10 SDK not found" }
+Write-Host "SDK: $($sdk10[0])"
 
 # 2. Restore + build.
 dotnet restore VpnClient.slnx --nologo -v quiet
