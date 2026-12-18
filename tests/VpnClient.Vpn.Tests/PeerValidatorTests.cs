@@ -79,7 +79,7 @@ public sealed class PeerValidatorTests
         using var cts = new CancellationTokenSource();
         var serverTask = Task.Run(() => server.RunAsync(cts.Token));
 
-        await using var client = new VpnServiceIpcClient(_pipeName);
+        await using var client = new VpnServiceIpcClient(_pipeName, Environment.ProcessPath);
         await client.ConnectAsync(TimeSpan.FromSeconds(5));
         var response = await client.SendAsync(IpcCommands.State, null, TimeSpan.FromSeconds(5));
 
