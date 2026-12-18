@@ -255,7 +255,7 @@ public sealed class SingBoxEngineAdapter : IVpnEngineAdapter, ISingBoxEngineCont
             StartInfo = new ProcessStartInfo
             {
                 FileName = _options.ExecutablePath,
-                Arguments = string.Join(' ', arguments.Select(a => $"\\\"{a}\\\"")),
+                Arguments = string.Join(' ', arguments.Select(a => $"\"{a}\"")),
                 UseShellExecute = false,
                 CreateNoWindow = true,
                 RedirectStandardOutput = true,
@@ -297,6 +297,15 @@ public sealed class SingBoxEngineAdapter : IVpnEngineAdapter, ISingBoxEngineCont
             catch (Exception ex) when (ex is Win32Exception or InvalidOperationException or NotSupportedException)
             {
                 // The process may have exited between the status check and Kill.
+            }
+
+            try
+            {
+                await Task.WhenAll(stdoutTask, stderrTask);
+            }
+            catch (OperationCanceledException)
+            {
+                // Both redirected streams are closed when the child process exits.
             }
 
             if (cancellationToken.IsCancellationRequested)
