@@ -64,6 +64,18 @@ public class SettingsLoggingUrlTests : IDisposable
         Assert.Contains("key=***", scrubbed, StringComparison.Ordinal);
     }
 
+    [Theory]
+    [InlineData("{\\"uuid\\":\\"private-uuid\\",\\"password\\":\\"private-password\\"}", "private-uuid")]
+    [InlineData("outbound password=private-password token=private-token", "private-password")]
+    [InlineData("Authorization: Bearer private-token", "private-token")]
+    public void Scrubber_masks_structured_credentials(string message, string secret)
+    {
+        var scrubbed = SecretScrubber.Scrub(message);
+
+        Assert.DoesNotContain(secret, scrubbed, StringComparison.Ordinal);
+        Assert.Contains("***", scrubbed, StringComparison.Ordinal);
+    }
+
     [Fact]
     public void Scrubber_keeps_ordinary_messages_intact()
     {
