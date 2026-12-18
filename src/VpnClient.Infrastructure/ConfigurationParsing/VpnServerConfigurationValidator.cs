@@ -176,7 +176,7 @@ public static class VpnServerConfigurationValidator
                 || address.Equals(IPAddress.IPv6Loopback)
                 || address.IsIPv6LinkLocal
                 || address.IsIPv6Multicast
-                || address.IsIPv6SiteLocal
+                || IsIpv6SiteLocalAddress(address)
                 || address.IsIPv6UniqueLocal
                 || IsIpv6DocumentationAddress(address);
         }
@@ -193,11 +193,17 @@ public static class VpnServerConfigurationValidator
             || (first == 172 && second is >= 16 and <= 31)
             || (first == 192 && second == 168)
             || (first == 100 && second is >= 64 and <= 127)
-            || (first == 192 && second == 0)
+            || (first == 192 && second == 0 && bytes[2] == 0)
             || (first == 192 && second == 0 && bytes[2] == 2)
             || (first == 198 && second is 18 or 19)
             || (first == 198 && second == 51 && bytes[2] == 100)
             || (first == 203 && second == 0 && bytes[2] == 113);
+    }
+
+    private static bool IsIpv6SiteLocalAddress(IPAddress address)
+    {
+        var bytes = address.GetAddressBytes();
+        return bytes.Length == 16 && bytes[0] == 0xfe && (bytes[1] & 0xc0) == 0xc0;
     }
 
     private static bool IsIpv6DocumentationAddress(IPAddress address)
