@@ -35,7 +35,7 @@ public static class IpcProtocol
         var length = BinaryPrimitives.ReadInt32LittleEndian(header);
         if (length <= 0 || length > MaxFrameBytes)
         {
-            throw new IOException($"Invalid IPC frame length: {length}");
+            throw new InvalidDataException($"Invalid IPC frame length: {length}");
         }
 
         var body = new byte[length];
