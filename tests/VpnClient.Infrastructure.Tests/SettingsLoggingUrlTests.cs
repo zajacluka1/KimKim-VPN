@@ -65,7 +65,7 @@ public class SettingsLoggingUrlTests : IDisposable
     }
 
     [Theory]
-    [InlineData("{\\"uuid\\":\\"private-uuid\\",\\"password\\":\\"private-password\\"}", "private-uuid")]
+    [InlineData("""{"uuid":"private-uuid","password":"private-password"}""", "private-uuid")]
     [InlineData("outbound password=private-password token=private-token", "private-password")]
     [InlineData("Authorization: Bearer private-token", "private-token")]
     public void Scrubber_masks_structured_credentials(string message, string secret)
