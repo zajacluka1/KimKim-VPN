@@ -255,7 +255,7 @@ public sealed class SingBoxEngineAdapter : IVpnEngineAdapter, ISingBoxEngineCont
             StartInfo = new ProcessStartInfo
             {
                 FileName = _options.ExecutablePath,
-                Arguments = string.Join(' ', arguments.Select(a => $"\"{a}\"")),
+                Arguments = string.Join(' ', arguments.Select(a => $"\\\"{a}\\\"")),
                 UseShellExecute = false,
                 CreateNoWindow = true,
                 RedirectStandardOutput = true,
@@ -272,22 +272,44 @@ public sealed class SingBoxEngineAdapter : IVpnEngineAdapter, ISingBoxEngineCont
                 isRetryable: false));
         }
 
-        var output = await process.StandardOutput.ReadToEndAsync(timeoutCts.Token)
-            + await process.StandardError.ReadToEndAsync(timeoutCts.Token);
+        // Drain both redirected streams concurrently; reading one to completion before
+        // the other can deadlock if the child fills the second pipe buffer.
+        var stdoutTask = process.StandardOutput.ReadToEndAsync(timeoutCts.Token);
+        var stderrTask = process.StandardError.ReadToEndAsync(timeoutCts.Token);
         try
         {
             await process.WaitForExitAsync(timeoutCts.Token);
+            var output = string.Concat(await Task.WhenAll(stdoutTask, stderrTask));
+            return (process.ExitCode, output);
         }
-        catch (OperationCanceledException) when (!cancellationToken.IsCancellationRequested)
+        catch (OperationCanceledException)
         {
+            // A timeout or service shutdown must not leave a validation process running
+            // under the service account after its caller has already returned.
+            try
+            {
+                if (!process.HasExited)
+                {
+                    process.Kill(entireProcessTree: true);
+                    await process.WaitForExitAsync(CancellationToken.None);
+                }
+            }
+            catch (Exception ex) when (ex is Win32Exception or InvalidOperationException or NotSupportedException)
+            {
+                // The process may have exited between the status check and Kill.
+            }
+
+            if (cancellationToken.IsCancellationRequested)
+            {
+                throw;
+            }
+
             throw new VpnException(new VpnError(
                 VpnErrorCode.EngineUnavailable,
                 "VPN engine is unavailable",
                 "sing-box check timed out",
                 isRetryable: true));
         }
-
-        return (process.ExitCode, output);
     }
 
     private void PushOutput(string? line)
