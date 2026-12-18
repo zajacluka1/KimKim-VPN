@@ -39,10 +39,9 @@ This document records the controls implemented in the `security/store-hardening`
 The `.github/workflows/security-hardening.yml` workflow adds:
 - Windows .NET 10 Release build and all four existing test suites;
 - NuGet vulnerability audit including transitive dependencies;
-- CodeQL analysis for C# and GitHub Actions;
-- dependency review on pull requests (moderate severity and above).
+- CodeQL analysis for C# and GitHub Actions.
 
-Dependabot is configured for weekly NuGet and GitHub Actions updates.
+Dependabot is configured for weekly NuGet and GitHub Actions updates. GitHub's Dependency Review action is not enabled because the repository's Dependency Graph is currently disabled; the NuGet audit is retained as the active dependency vulnerability gate.
 
 These checks are code and dependency checks. They do not prove driver installation, TUN routing, firewall behaviour, Windows service account privileges, or MSIX uninstall cleanup.
 
