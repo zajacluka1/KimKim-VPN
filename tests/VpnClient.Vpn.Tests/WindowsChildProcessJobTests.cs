@@ -20,9 +20,7 @@ public sealed class WindowsChildProcessJobTests
             Arguments = "127.0.0.1 -t",
             UseShellExecute = false,
             CreateNoWindow = true,
-        });
-
-        Assert.NotNull(process);
+        }) ?? throw new InvalidOperationException("Failed to start the Windows ping test process.");
         Assert.False(process.HasExited);
 
         var job = WindowsChildProcessJob.AssignToNewKillOnCloseJob(process);
