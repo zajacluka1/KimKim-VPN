@@ -97,8 +97,17 @@ public sealed class IpcVpnRequestHandler : IIpcRequestHandler, IIpcClientSession
 
             case IpcCommands.Disconnect:
                 // A manual stop must finish even if the GUI pipe disappears while
-                // the command is executing. Service shutdown still cancels it.
-                await _manager.DisconnectAsync(_serviceLifetimeToken);
+                // the command is executing. It also clears cached connection credentials:
+                // service-owned recovery is no longer desired after explicit user intent.
+                try
+                {
+                    await _manager.DisconnectAsync(_serviceLifetimeToken);
+                }
+                finally
+                {
+                    _resolver.Clear();
+                }
+
                 return null;
 
             case IpcCommands.State:
