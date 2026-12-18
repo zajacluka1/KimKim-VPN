@@ -124,6 +124,13 @@ public sealed class SingBoxEngineAdapter : IVpnEngineAdapter, ISingBoxEngineCont
             {
                 if (ReferenceEquals(process, _process))
                 {
+                    // The engine exited without an explicit Stop. Release the job
+                    // immediately so any surviving descendants are terminated, and
+                    // remove the credential-bearing config before recovery starts.
+                    _process = null;
+                    _engineJob?.Dispose();
+                    _engineJob = null;
+                    DeleteConfigQuietly(configPath);
                     UnexpectedExit?.Invoke(this, EventArgs.Empty);
                 }
             };
@@ -167,14 +174,25 @@ public sealed class SingBoxEngineAdapter : IVpnEngineAdapter, ISingBoxEngineCont
             }
             catch (OperationCanceledException)
             {
+                if (ReferenceEquals(_process, process))
+                {
+                    _process = null;
+                }
+
                 await KillProcessAsync(process);
                 throw;
             }
 
             if (process.HasExited)
             {
-                _process = null;
+                if (ReferenceEquals(_process, process))
+                {
+                    _process = null;
+                }
+
                 process.Dispose();
+                _engineJob?.Dispose();
+                _engineJob = null;
                 DeleteConfigQuietly(configPath);
                 throw new VpnException(new VpnError(
                     VpnErrorCode.TunnelInitializationFailed,
@@ -408,6 +426,7 @@ public sealed class SingBoxEngineAdapter : IVpnEngineAdapter, ISingBoxEngineCont
     public void Dispose()
     {
         var process = _process;
+        _process = null;
         if (process is not null && !process.HasExited)
         {
             try
