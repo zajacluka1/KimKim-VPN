@@ -51,8 +51,10 @@ public sealed class VpnEngineHostedService : BackgroundService
         var adapter = new SingBoxEngineAdapter(
             new SingBoxEngineOptions
             {
-                ExecutablePath = Environment.GetEnvironmentVariable("KIMKIM_ENGINE_BIN")
-                    ?? Path.Combine(engineDirectory, "sing-box.exe"),
+                // The packaged service always launches the engine shipped in its own
+                // read-only MSIX package. Environment overrides are reserved for the
+                // unprivileged GUI development path and are not honored under SYSTEM.
+                ExecutablePath = Path.Combine(engineDirectory, "sing-box.exe"),
                 WorkingDirectory = runtimeDirectory,
             },
             generator,
@@ -131,6 +133,7 @@ public sealed class VpnEngineHostedService : BackgroundService
         {
             _logger.LogInformation("KimKim VPN service stopping");
             await manager.DisconnectAsync(CancellationToken.None);
+            resolver.Clear();
             reconnectCoordinator.Dispose();
             adapter.Dispose();
             monitor.Dispose();
