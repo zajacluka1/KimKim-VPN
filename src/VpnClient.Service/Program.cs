@@ -6,6 +6,9 @@ using VpnClient.Infrastructure.Storage;
 using VpnClient.Service;
 
 var builder = Host.CreateApplicationBuilder(args);
+// Prevent default Console/Debug/EventSource/EventLog providers from writing
+// unredacted exception and process output data outside the credential scrubber.
+builder.Logging.ClearProviders();
 
 // Файловый журнал службы: без него диагностика на стенде невозможна.
 var serviceLogsDirectory = Path.Combine(
