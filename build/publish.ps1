@@ -26,7 +26,7 @@ if ($Store) { $Msix = $true }
 if ($Store -and $Sign) { Fail "-Store and -Sign are mutually exclusive: the Store signs the package itself" }
 
 # 1. SDK .NET 10.
-$sdk8 = dotnet --list-sdks 2>$null | Where-Object { $_ -match "^10\." }
+$sdk10 = dotnet --list-sdks 2>$null | Where-Object { $_ -match "^10\." }
 if (-not $sdk8) { Fail ".NET 10 SDK not found" }
 Write-Host "SDK: $($sdk8[0])"
 
