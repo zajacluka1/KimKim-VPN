@@ -135,7 +135,9 @@ See [docs/security-hardening.md](docs/security-hardening.md) for implemented
 controls and the separate Windows VM evidence still required for service
 privileges, Wintun/TUN cleanup, driver provenance, and MSIX lifecycle. The GUI
 and packaged service authenticate each other's process image and package
-identity before exchanging VPN configuration secrets.
+identity before exchanging VPN configuration secrets. Before launching the privileged
+engine, the service validates DNS answers and pins the connection to a public IP while
+preserving the TLS server name.
 
 ## Хранилище данных
 
