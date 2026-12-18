@@ -298,6 +298,31 @@ public sealed class SingBoxEngineAdapter : IVpnEngineAdapter, ISingBoxEngineCont
                 isRetryable: false));
         }
 
+        WindowsChildProcessJob checkJob;
+        try
+        {
+            checkJob = WindowsChildProcessJob.AssignToNewKillOnCloseJob(process);
+        }
+        catch
+        {
+            try
+            {
+                if (!process.HasExited)
+                {
+                    process.Kill(entireProcessTree: true);
+                    await process.WaitForExitAsync(CancellationToken.None);
+                }
+            }
+            catch (Exception ex) when (ex is Win32Exception or InvalidOperationException or NotSupportedException)
+            {
+                // Preserve the original job-assignment failure.
+            }
+
+            throw;
+        }
+
+        using var checkJobLifetime = checkJob;
+
         // Drain both redirected streams concurrently; reading one to completion before
         // the other can deadlock if the child fills the second pipe buffer.
         var stdoutTask = process.StandardOutput.ReadToEndAsync(timeoutCts.Token);
