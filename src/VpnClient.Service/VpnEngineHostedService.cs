@@ -107,7 +107,7 @@ public sealed class VpnEngineHostedService : BackgroundService
         var peerValidator = ProcessImagePeerValidator.ForServiceDirectory(
             engineDirectory,
             Environment.GetEnvironmentVariable(ProcessImagePeerValidator.AllowedDirectoryVariable));
-        _logger.LogInformation("IPC clients are accepted only from processes in: {Directory}", peerValidator.AllowedRoot);
+        _logger.LogInformation("IPC clients are accepted only from processes in: {Directory}", peerValidator.AllowedImagePath);
         await using var server = new VpnServiceIpcServer(
             "kimkim-vpn-service",
             handler,
