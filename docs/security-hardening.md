@@ -1,0 +1,71 @@
+# Security hardening — implementation and evidence status
+
+This document records the controls implemented in the `security/store-hardening` branch and separates source-level controls from behaviours that still require a real Windows test machine. It is not a claim that Microsoft Store certification requirements are already satisfied.
+
+## Implemented in source
+
+### Supported runtime baseline
+- Application, service, libraries, smoke project and test projects target .NET 10 / .NET 10 for Windows.
+- Microsoft.Extensions and ProtectedData package references are pinned to 10.0.16.
+- The CI and publish script require the .NET 10 SDK.
+- This replaces the .NET 8 baseline, whose support period ended in November 2026.
+
+### GUI-to-service trust boundary
+- Packaged service mode accepts only the exact `VpnClient.App\\VpnClient.App.exe` image path.
+- Packaged mode also checks the connecting process Package Family Name against the Store package identity.
+- Development mode can use `KIMKIM_IPC_ALLOWED_DIR`; this explicitly disables the package-family check and is not the Store trust path.
+- The pipe ACL is narrower than `Authenticated Users`: SYSTEM and interactive users are granted access, then the process/package checks are applied.
+- Only known IPC commands are accepted. Request IDs and command tokens are length/control-character checked; active duplicate request IDs are rejected.
+- At most four IPC requests are executed concurrently in one session.
+- IPC frames are limited to 256 KiB; malformed JSON, null envelopes, and over-sized frames are rejected.
+
+### Privileged connection request validation
+- Before a pushed configuration is retained or passed to the VPN connection manager, the service validates the protocol, transport, security enum values, required credential fields, field lengths, control characters, ports, country, and server metadata.
+- The configuration reference is recomputed from the normalized configuration using SHA-256 and must match both the server reference and identifier.
+- The server host and port must match the configuration host and port.
+- Literal loopback/private/link-local/multicast/documentation/reserved IP endpoints and obvious local DNS names are rejected.
+- The privileged service no longer honours `KIMKIM_ENGINE_BIN`; it launches the sing-box executable shipped beside the service in the MSIX package.
+- The service-side pushed configuration cache is bounded to eight entries and cleared after the service's orderly disconnect path.
+
+### Child-process lifecycle
+- The sing-box validation subprocess drains stdout and stderr concurrently.
+- On timeout or cancellation the validation process tree is terminated and awaited before returning.
+
+### User privacy disclosure
+- The About page has English and Spanish disclosure that catalog servers are run by independent third parties, identifies connection metadata that operators may see, and states that KimKim does not operate or audit those servers or guarantee their retention/privacy practices.
+
+## GitHub Actions controls
+
+The `.github/workflows/security-hardening.yml` workflow adds:
+- Windows .NET 10 Release build and all four existing test suites;
+- NuGet vulnerability audit including transitive dependencies;
+- CodeQL analysis for C# and GitHub Actions;
+- dependency review on pull requests (moderate severity and above).
+
+Dependabot is configured for weekly NuGet and GitHub Actions updates.
+
+These checks are code and dependency checks. They do not prove driver installation, TUN routing, firewall behaviour, Windows service account privileges, or MSIX uninstall cleanup.
+
+## Outstanding items — require Windows VM evidence
+
+1. **Least privilege / service account:** test the same end-to-end TUN scenario under LocalService and NetworkService, recording the effective token privileges and exact failure/success points. Keep LocalSystem only if the tests demonstrate why a lower-privileged service account cannot perform the required operations.
+2. **sing-box privilege containment:** the current packaged service still launches sing-box as the service account. Moving only the service to a lower-privileged account does not automatically make the engine less privileged. A separate narrow privileged operation boundary may be needed if the engine requires elevated route/adapter operations.
+3. **Driver provenance and tamper evidence:** add an independently sourced, versioned manifest of official sing-box and Wintun releases, expected cryptographic hashes, and Authenticode verification where applicable. The existing publish SHA256SUMS file hashes the files copied into the build; it does not prove that the copied source binaries are authentic.
+4. **TUN and route cleanup:** collect before/after evidence for adapter inventory, driver package inventory, IPv4/IPv6 routes, DNS, interface metrics, and firewall rules after normal disconnect, forced sing-box termination, service crash, reboot, MSIX update, and MSIX uninstall. The application currently relies on sing-box/Wintun cleanup and does not provide an independent audit proving every OS state was restored.
+5. **DNS-resolved endpoints:** the source validator rejects private IP literals and obvious local host names, but it does not resolve a DNS host and pin/validate all resulting addresses. DNS rebinding or an internal address returned by a resolver remains a residual risk. Any mitigation must preserve legitimate public VPN endpoints and avoid a resolve/use time-of-check/time-of-use gap.
+6. **Packaged identity:** confirm the Package Family Name constant on an installed Store-signed package. The value in source is derived from the current package identity and existing WindowsApps test path; it still needs confirmation against the actual Partner Center package.
+7. **Service failure recovery and lifecycle:** record SCM recovery configuration and prove automatic startup, upgrade, stop, and uninstall behaviour on clean Windows 10 and Windows 11 machines.
+8. **Catalog authenticity:** the upstream HTTPS catalogue does not provide a signature that this client verifies. HTTPS protects the transport to the source; it is not an end-to-end cryptographic signature over each catalogue response or each node. A signed catalogue would require support from the catalogue publisher or a separately trusted signing process.
+
+## Required test report for Microsoft
+
+For every clean-VM run, save:
+- OS edition/build and package version/hash;
+- service account and `whoami /all` output;
+- service startup/stop and recovery event logs;
+- Wintun adapter/driver inventory before install, while connected, after disconnect, after forced termination, and after uninstall;
+- IPv4/IPv6 route and DNS snapshots at the same points;
+- IPC negative-test results (wrong image path, wrong package family, unknown command, duplicate request ID, malformed frame, oversized frame, forged configuration reference, altered endpoint, private literal endpoint);
+- sing-box/Wintun versions, official release URLs, signature verification output, and expected/actual SHA-256 values.
+
+Do not state that LocalSystem is technically indispensable, that all routes are always restored, or that upstream server configurations are cryptographically signed until the relevant test/evidence exists.
