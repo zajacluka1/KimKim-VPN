@@ -86,8 +86,16 @@ public sealed class ProcessImagePeerValidator : IPipePeerValidator
     /// </summary>
     public static ProcessImagePeerValidator ForServiceDirectory(string serviceDirectory, string? allowedDirectoryOverride = null)
     {
-        var isPackagedService = ReadPackageFamilyName(GetCurrentProcess()) is not null;
-        var isDevelopmentOverride = !isPackagedService && !string.IsNullOrWhiteSpace(allowedDirectoryOverride);
+        var servicePackageFamilyName = ReadPackageFamilyName(GetCurrentProcess());
+        var serviceRunsFromWindowsApps = IsUnderWindowsApps(serviceDirectory);
+        if (serviceRunsFromWindowsApps && servicePackageFamilyName is null)
+        {
+            throw new InvalidOperationException("The MSIX service process has no Package Family Name.");
+        }
+
+        var isPackagedService = servicePackageFamilyName is not null;
+        var isDevelopmentOverride = !isPackagedService && !serviceRunsFromWindowsApps
+            && !string.IsNullOrWhiteSpace(allowedDirectoryOverride);
 
         string packageRoot;
         if (isDevelopmentOverride)
@@ -105,6 +113,20 @@ public sealed class ProcessImagePeerValidator : IPipePeerValidator
         return new ProcessImagePeerValidator(
             Path.Combine(packageRoot, "VpnClient.App", "VpnClient.App.exe"),
             requirePackageIdentity: isPackagedService);
+    }
+
+    private static bool IsUnderWindowsApps(string path)
+    {
+        try
+        {
+            return Path.GetFullPath(path)
+                .Split(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar)
+                .Any(part => string.Equals(part, "WindowsApps", StringComparison.OrdinalIgnoreCase));
+        }
+        catch (Exception ex) when (ex is ArgumentException or NotSupportedException or PathTooLongException)
+        {
+            return false;
+        }
     }
 
     private static string NormalizeImagePath(string path)
