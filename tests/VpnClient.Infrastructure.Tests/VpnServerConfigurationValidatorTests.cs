@@ -22,7 +22,14 @@ public sealed class VpnServerConfigurationValidatorTests
     [InlineData("fe80::1")]
     [InlineData("fc00::1")]
     [InlineData("localhost")]
+    [InlineData("localhost.")]
+    [InlineData("router")]
     [InlineData("vpn.internal")]
+    [InlineData("vpn.lan")]
+    [InlineData("vpn.home")]
+    [InlineData("vpn.test")]
+    [InlineData("vpn.invalid")]
+    [InlineData("vpn.example")]
     public void Rejects_private_or_local_endpoints(string host)
     {
         var (server, configuration) = CreateValidRequest(host);
