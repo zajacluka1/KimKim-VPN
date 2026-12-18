@@ -153,13 +153,20 @@ public static class VpnServerConfigurationValidator
             return;
         }
 
+        var dnsName = host.TrimEnd('.');
         if (Uri.CheckHostName(host) != UriHostNameType.Dns
-            || host.EndsWith(".localhost", StringComparison.OrdinalIgnoreCase)
-            || host.EndsWith(".local", StringComparison.OrdinalIgnoreCase)
-            || host.EndsWith(".internal", StringComparison.OrdinalIgnoreCase)
-            || string.Equals(host, "localhost", StringComparison.OrdinalIgnoreCase))
+            || !dnsName.Contains('.', StringComparison.Ordinal)
+            || string.Equals(dnsName, "localhost", StringComparison.OrdinalIgnoreCase)
+            || dnsName.EndsWith(".localhost", StringComparison.OrdinalIgnoreCase)
+            || dnsName.EndsWith(".local", StringComparison.OrdinalIgnoreCase)
+            || dnsName.EndsWith(".internal", StringComparison.OrdinalIgnoreCase)
+            || dnsName.EndsWith(".lan", StringComparison.OrdinalIgnoreCase)
+            || dnsName.EndsWith(".home", StringComparison.OrdinalIgnoreCase)
+            || dnsName.EndsWith(".test", StringComparison.OrdinalIgnoreCase)
+            || dnsName.EndsWith(".invalid", StringComparison.OrdinalIgnoreCase)
+            || dnsName.EndsWith(".example", StringComparison.OrdinalIgnoreCase))
         {
-            throw new InvalidDataException("Server host is not a valid public DNS name or IP address.");
+            throw new InvalidDataException("Server host must be a public fully qualified DNS name or public IP address.");
         }
     }
 
