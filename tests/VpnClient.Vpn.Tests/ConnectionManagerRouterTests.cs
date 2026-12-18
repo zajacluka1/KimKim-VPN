@@ -161,7 +161,7 @@ public class ConnectionManagerRouterTests
         var sharedState = new VpnStateMachine();
         var local = new ScriptedConnectionManager { SharedState = sharedState };
         var remote = new RemoteVpnConnectionManager(
-            new VpnServiceIpcClient(pipeName),
+            new VpnServiceIpcClient(pipeName, Environment.ProcessPath),
             sharedState,
             new TestConfigurationResolver());
         remote.SetActive(false);
