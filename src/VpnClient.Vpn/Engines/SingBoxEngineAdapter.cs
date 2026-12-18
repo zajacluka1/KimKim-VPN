@@ -40,6 +40,7 @@ public sealed class SingBoxEngineAdapter : IVpnEngineAdapter, ISingBoxEngineCont
     private readonly SemaphoreSlim _gate = new(1, 1);
     private readonly ConcurrentQueue<string> _recentOutput = new();
     private Process? _process;
+    private WindowsChildProcessJob? _engineJob;
 
     /// <summary>Движок завершился без команды Stop — сигнал для менеджера/монитора.</summary>
     public event EventHandler? UnexpectedExit;
@@ -137,6 +138,25 @@ public sealed class SingBoxEngineAdapter : IVpnEngineAdapter, ISingBoxEngineCont
                     isRetryable: false));
             }
 
+            try
+            {
+                // The OS owns this lifetime boundary. If this service crashes or is
+                // forcibly terminated, Windows closes the job handle and terminates
+                // sing-box (and any descendants) instead of leaving a privileged VPN
+                // engine running without its controlling service.
+                _engineJob = WindowsChildProcessJob.AssignToNewKillOnCloseJob(process);
+            }
+            catch (Exception ex) when (ex is Win32Exception or InvalidOperationException or PlatformNotSupportedException)
+            {
+                await KillProcessAsync(process);
+                DeleteConfigQuietly(configPath);
+                throw new VpnException(new VpnError(
+                    VpnErrorCode.EngineUnavailable,
+                    "VPN engine is unavailable",
+                    "Failed to attach the VPN engine to its service-owned process lifetime job.",
+                    isRetryable: false), ex);
+            }
+
             process.BeginOutputReadLine();
             process.BeginErrorReadLine();
             _process = process;
@@ -175,13 +195,17 @@ public sealed class SingBoxEngineAdapter : IVpnEngineAdapter, ISingBoxEngineCont
         try
         {
             var process = _process;
-            if (process is null)
+            _process = null;
+            if (process is not null)
             {
-                return;
+                await KillProcessAsync(process);
+            }
+            else
+            {
+                _engineJob?.Dispose();
+                _engineJob = null;
             }
 
-            _process = null;
-            await KillProcessAsync(process);
             DeleteConfigQuietly(Path.Combine(_options.WorkingDirectory, _options.ConfigFileName));
         }
         finally
@@ -234,6 +258,8 @@ public sealed class SingBoxEngineAdapter : IVpnEngineAdapter, ISingBoxEngineCont
         finally
         {
             process.Dispose();
+            _engineJob?.Dispose();
+            _engineJob = null;
         }
     }
 
@@ -369,6 +395,8 @@ public sealed class SingBoxEngineAdapter : IVpnEngineAdapter, ISingBoxEngineCont
         }
 
         process?.Dispose();
+        _engineJob?.Dispose();
+        _engineJob = null;
         DeleteConfigQuietly(Path.Combine(_options.WorkingDirectory, _options.ConfigFileName));
         _gate.Dispose();
     }
