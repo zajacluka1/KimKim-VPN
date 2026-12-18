@@ -86,8 +86,10 @@ public sealed class ProcessImagePeerValidator : IPipePeerValidator
     /// </summary>
     public static ProcessImagePeerValidator ForServiceDirectory(string serviceDirectory, string? allowedDirectoryOverride = null)
     {
+        var isPackagedService = ReadPackageFamilyName(GetCurrentProcess()) is not null;
+        var isDevelopmentOverride = !isPackagedService && !string.IsNullOrWhiteSpace(allowedDirectoryOverride);
+
         string packageRoot;
-        var isDevelopmentOverride = !string.IsNullOrWhiteSpace(allowedDirectoryOverride);
         if (isDevelopmentOverride)
         {
             packageRoot = allowedDirectoryOverride!;
@@ -98,9 +100,11 @@ public sealed class ProcessImagePeerValidator : IPipePeerValidator
             packageRoot = Path.GetDirectoryName(trimmed) ?? serviceDirectory;
         }
 
+        // A packaged service always derives its package root and PFN from its own
+        // MSIX identity. Environment overrides are accepted only in unpackaged dev.
         return new ProcessImagePeerValidator(
             Path.Combine(packageRoot, "VpnClient.App", "VpnClient.App.exe"),
-            requirePackageIdentity: !isDevelopmentOverride);
+            requirePackageIdentity: isPackagedService);
     }
 
     private static string NormalizeImagePath(string path)
