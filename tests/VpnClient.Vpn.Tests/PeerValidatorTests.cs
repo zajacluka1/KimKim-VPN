@@ -21,9 +21,9 @@ public sealed class PeerValidatorTests
     {
         var validator = ProcessImagePeerValidator.ForServiceDirectory(Path.Combine(PackageRoot, "VpnClient.Service"));
 
-        Assert.Equal(PackageRoot + Path.DirectorySeparatorChar, validator.AllowedRoot);
+        Assert.Equal(Path.Combine(PackageRoot, "VpnClient.App", "VpnClient.App.exe"), validator.AllowedImagePath);
         Assert.True(validator.IsAllowedImage(Path.Combine(PackageRoot, "VpnClient.App", "VpnClient.App.exe"))); // GUI
-        Assert.True(validator.IsAllowedImage(Path.Combine(PackageRoot, "VpnClient.Service", "VpnClient.Service.exe")));
+        Assert.False(validator.IsAllowedImage(Path.Combine(PackageRoot, "VpnClient.Service", "VpnClient.Service.exe")));
     }
 
     [Fact]
@@ -46,9 +46,9 @@ public sealed class PeerValidatorTests
         var overridden = ProcessImagePeerValidator.ForServiceDirectory(Path.Combine(PackageRoot, "VpnClient.Service"), debugRoot);
         var blankOverride = ProcessImagePeerValidator.ForServiceDirectory(Path.Combine(PackageRoot, "VpnClient.Service"), "  ");
 
-        Assert.True(overridden.IsAllowedImage(Path.Combine(debugRoot, "VpnClient.App", "bin", "VpnClient.App.exe")));
+        Assert.True(overridden.IsAllowedImage(Path.Combine(debugRoot, "VpnClient.App", "VpnClient.App.exe")));
         Assert.False(overridden.IsAllowedImage(Path.Combine(PackageRoot, "VpnClient.App", "VpnClient.App.exe")));
-        Assert.Equal(PackageRoot + Path.DirectorySeparatorChar, blankOverride.AllowedRoot); // пустое переопределение игнорируется
+        Assert.Equal(Path.Combine(PackageRoot, "VpnClient.App", "VpnClient.App.exe"), blankOverride.AllowedImagePath); // пустое переопределение игнорируется
     }
 
     [Fact]
@@ -68,9 +68,8 @@ public sealed class PeerValidatorTests
         // Валидатор узнаёт образ процесса через QueryFullProcessImageName (всегда длинный путь) —
         // каталог для сравнения берём в той же форме.
         var image = ToLongPath(Environment.ProcessPath ?? throw new InvalidOperationException("Process path is unavailable"));
-        var validator = ProcessImagePeerValidator.ForServiceDirectory(
-            Path.Combine(PackageRoot, "VpnClient.Service"),
-            Path.GetDirectoryName(image));
+        var validator = new ProcessImagePeerValidator(image);
+        Assert.Equal(image, validator.AllowedImagePath);
         Assert.True(validator.IsAllowedImage(image));
         var server = new VpnServiceIpcServer(
             _pipeName,
