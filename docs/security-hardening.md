@@ -31,7 +31,7 @@ This document records the controls implemented in the `security/store-hardening`
 - Literal loopback/private/link-local/multicast/documentation/reserved IP endpoints and obvious local DNS names are rejected.
 - Before a privileged connection, the service resolves every DNS name and rejects the whole answer set if any A/AAAA address is private, local, link-local, multicast, documentation, or reserved. It pins the selected public IP into the sing-box configuration, preferring IPv4 where available and using IPv6 for IPv6-only nodes. The original TLS server name / SNI / Reality identity remains unchanged, so sing-box does not perform a second DNS lookup for the endpoint after validation.
 - The privileged service no longer honours `KIMKIM_ENGINE_BIN`; it launches the sing-box executable shipped beside the service in the MSIX package.
-- The service-side pushed configuration cache is bounded to eight entries and cleared after the service's orderly disconnect path.
+- The service-side pushed configuration cache is bounded to eight entries, retained across IPC disconnects for autonomous recovery, and cleared after an explicit user Disconnect or orderly service shutdown.
 - The sing-box engine and its validation subprocess are assigned to Windows Job Objects configured with `KILL_ON_JOB_CLOSE`, so Windows terminates them when the controlling service exits or crashes.
 - At service startup, stale `config.json` and atomic-write temporary configuration files are removed from the SYSTEM/Administrators-only runtime directory; startup fails closed if they cannot be removed.
 
