@@ -13,6 +13,9 @@ This document records the controls implemented in the `security/store-hardening`
 ### GUI-to-service trust boundary
 - Packaged service mode accepts only the exact `VpnClient.App\\VpnClient.App.exe` image path.
 - Packaged mode also checks the connecting process Package Family Name against the package identity read from the running service itself; no publisher-derived PFN constant is hard-coded.
+- Both GUI and service fail closed if their executable is under `WindowsApps` but Windows does not provide a Package Family Name.
+- A development service can pin the expected GUI image using `KIMKIM_IPC_ALLOWED_DIR`; this variable is ignored for a packaged service.
+- The DNS validator requires a fully qualified name and rejects local/reserved suffixes such as `.localhost`, `.local`, `.internal`, `.lan`, `.home`, `.test`, `.invalid` and `.example`.
 - The GUI authenticates the pipe server before sending any command or credentials: it checks the server PID, exact service executable path, and (in packaged mode) matching Package Family Name. A local process that squats on the well-known pipe name is rejected.
 - Development clients can pin the expected service executable with `KIMKIM_IPC_EXPECTED_SERVER_IMAGE`; this override is ignored by packaged clients.
 - Development mode can use `KIMKIM_IPC_ALLOWED_DIR`; this explicitly disables the package-family check and is not the Store trust path.
@@ -42,6 +45,7 @@ This document records the controls implemented in the `security/store-hardening`
 
 The `.github/workflows/security-hardening.yml` workflow adds:
 - Windows .NET 10 Release build and all four existing test suites;
+- verification of the pinned sing-box 1.14.4 SHA-256 and a report artifact for sing-box/Wintun (SHA-256, file version, Authenticode status and signer);
 - NuGet vulnerability audit including transitive dependencies;
 - CodeQL analysis for C# and GitHub Actions.
 
@@ -56,7 +60,7 @@ These checks are code and dependency checks. They do not prove driver installati
 3. **Driver provenance and tamper evidence:** add an independently sourced, versioned manifest of official sing-box and Wintun releases, expected cryptographic hashes, and Authenticode verification where applicable. The existing publish SHA256SUMS file hashes the files copied into the build; it does not prove that the copied source binaries are authentic.
 4. **TUN and route cleanup:** Job Object containment prevents the engine from outliving its service, but it does not prove that sing-box/Wintun restores every interface, driver, DNS setting, or route after abrupt termination. Collect before/after evidence for adapter inventory, driver package inventory, IPv4/IPv6 routes, DNS, interface metrics, and firewall rules after normal disconnect, forced sing-box termination, service crash, reboot, MSIX update, and MSIX uninstall. The application currently relies on sing-box/Wintun cleanup and does not provide an independent audit proving every OS state was restored.
 5. **DNS-resolved endpoints:** the source validator rejects private IP literals and obvious local host names, but it does not resolve a DNS host and pin/validate all resulting addresses. DNS rebinding or an internal address returned by a resolver remains a residual risk. Any mitigation must preserve legitimate public VPN endpoints and avoid a resolve/use time-of-check/time-of-use gap.
-6. **Packaged identity:** confirm the Package Family Name constant on an installed Store-signed package. The value in source is derived from the current package identity and existing WindowsApps test path; it still needs confirmation against the actual Partner Center package.
+6. **Packaged identity:** install the actual Store-signed package and confirm Windows returns the same Package Family Name for both GUI and service; both sides now read identity from the running process and fail closed if an executable under WindowsApps has no package identity.
 7. **Service failure recovery and lifecycle:** record SCM recovery configuration and prove automatic startup, upgrade, stop, and uninstall behaviour on clean Windows 10 and Windows 11 machines.
 8. **Catalog authenticity:** the upstream HTTPS catalogue does not provide a signature that this client verifies. HTTPS protects the transport to the source; it is not an end-to-end cryptographic signature over each catalogue response or each node. A signed catalogue would require support from the catalogue publisher or a separately trusted signing process.
 
@@ -68,7 +72,7 @@ For every clean-VM run, save:
 - service startup/stop and recovery event logs;
 - Wintun adapter/driver inventory before install, while connected, after disconnect, after forced termination, and after uninstall;
 - IPv4/IPv6 route and DNS snapshots at the same points;
-- IPC negative-test results (wrong image path, wrong package family, unknown command, duplicate request ID, malformed frame, oversized frame, forged configuration reference, altered endpoint, private literal endpoint);
+- IPC negative-test results (wrong image path, wrong package family, service pipe squatting, unknown command, duplicate request ID, malformed frame, oversized frame, forged configuration reference, altered endpoint, private literal endpoint);
 - sing-box/Wintun versions, official release URLs, signature verification output, and expected/actual SHA-256 values.
 
 Do not state that LocalSystem is technically indispensable, that all routes are always restored, or that upstream server configurations are cryptographically signed until the relevant test/evidence exists.
