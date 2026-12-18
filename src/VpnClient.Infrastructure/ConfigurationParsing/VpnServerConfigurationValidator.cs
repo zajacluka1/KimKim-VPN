@@ -170,6 +170,10 @@ public static class VpnServerConfigurationValidator
         }
     }
 
+    /// <summary>Returns true only for globally routable unicast endpoint addresses.</summary>
+    public static bool IsPublicAddress(IPAddress address)
+        => address is not null && !IsNonPublicAddress(address);
+
     private static bool IsNonPublicAddress(IPAddress address)
     {
         if (address.IsIPv4MappedToIPv6)
