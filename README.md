@@ -129,7 +129,9 @@ changes. Dependabot checks NuGet and GitHub Actions updates weekly.
 
 See [docs/security-hardening.md](docs/security-hardening.md) for implemented
 controls and the separate Windows VM evidence still required for service
-privileges, Wintun/TUN cleanup, driver provenance, and MSIX lifecycle.
+privileges, Wintun/TUN cleanup, driver provenance, and MSIX lifecycle. The GUI
+and packaged service authenticate each other's process image and package
+identity before exchanging VPN configuration secrets.
 
 ## Хранилище данных
 
