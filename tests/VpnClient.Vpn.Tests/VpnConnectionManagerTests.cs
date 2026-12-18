@@ -151,6 +151,26 @@ public class VpnConnectionManagerTests : IDisposable
     }
 
     [Fact]
+    public async Task Disconnect_after_unexpected_engine_exit_cleans_monitor_and_returns_to_disconnected()
+    {
+        var server = RegisterServer("srv-engine-exited");
+        _engine.OnStart = _ => Task.Run(() => _engine.Running = true);
+        await _manager.ConnectAsync(server);
+
+        // Simulate the child process exiting outside the manager's Stop path.
+        _engine.Running = false;
+        _state.Force(VpnConnectionState.Error);
+
+        await _manager.DisconnectAsync();
+
+        Assert.Equal(VpnConnectionState.Disconnected, _state.Current);
+        Assert.Null(_manager.CurrentServer);
+        Assert.Null(_manager.ActiveSettings);
+        Assert.False(_engine.Running);
+        Assert.Null(await _manager.GetConnectionStatisticsAsync());
+    }
+
+    [Fact]
     public async Task Connect_failure_sets_error_state_and_stops_engine()
     {
         var server = RegisterServer("srv-1");
