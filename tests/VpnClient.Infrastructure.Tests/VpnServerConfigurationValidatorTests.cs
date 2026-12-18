@@ -42,9 +42,17 @@ public sealed class VpnServerConfigurationValidatorTests
     public void Rejects_server_metadata_with_a_different_endpoint()
     {
         var (server, configuration) = CreateValidRequest();
-        server.Host = "other.example.net";
+        var tamperedServer = new VpnServer
+        {
+            Id = server.Id,
+            CountryCode = server.CountryCode,
+            DisplayName = server.DisplayName,
+            Host = "other.example.net",
+            Port = server.Port,
+            ConfigurationReference = server.ConfigurationReference,
+        };
 
-        Assert.Throws<InvalidDataException>(() => VpnServerConfigurationValidator.Validate(server, configuration));
+        Assert.Throws<InvalidDataException>(() => VpnServerConfigurationValidator.Validate(tamperedServer, configuration));
     }
 
     [Fact]
