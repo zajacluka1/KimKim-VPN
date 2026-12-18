@@ -1,6 +1,5 @@
 using System.IO;
 using System.Reflection;
-using System.Runtime.CompilerServices;
 using System.Text.RegularExpressions;
 using System.Windows;
 using System.Windows.Media;
@@ -17,9 +16,7 @@ public sealed class LocalizationAndThemeTests
 
     private static readonly Regex IndexedColor = new(@"\[(\w+)\]", RegexOptions.Compiled);
 
-    private static string TestDirectory([CallerFilePath] string sourceFile = "") => Path.GetDirectoryName(sourceFile)!;
-
-    private static string AppDirectory => Path.GetFullPath(Path.Combine(TestDirectory(), "..", "..", "src", "VpnClient.App"));
+    private static string AppDirectory => TestRepositoryPaths.AppDirectory;
 
     private static Dictionary<string, string> Table(string name)
         => (Dictionary<string, string>)typeof(Strings).GetField(name, BindingFlags.NonPublic | BindingFlags.Static)!.GetValue(null)!;
