@@ -1,5 +1,4 @@
 using System.IO;
-using System.Runtime.CompilerServices;
 using System.Windows;
 using System.Windows.Controls;
 using System.Xml.Linq;
@@ -53,7 +52,5 @@ internal static class UiResources
             VisualTree = new FrameworkElementFactory(typeof(TView)),
         };
 
-    private static string AppDirectory => Path.GetFullPath(Path.Combine(TestDirectory(), "..", "..", "src", "VpnClient.App"));
-
-    private static string TestDirectory([CallerFilePath] string sourceFile = "") => Path.GetDirectoryName(sourceFile)!;
+    private static string AppDirectory => TestRepositoryPaths.AppDirectory;
 }
