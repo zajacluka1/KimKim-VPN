@@ -251,7 +251,7 @@ public partial class App : System.Windows.Application
 
             File.AppendAllText(
                 CrashLogPath,
-                $"{DateTimeOffset.Now:O} [{source}] {exception}{Environment.NewLine}{Environment.NewLine}");
+                $"{DateTimeOffset.Now:O} [{source}] {SecretScrubber.Scrub(exception.ToString())}{Environment.NewLine}{Environment.NewLine}");
         }
         catch (IOException)
         {
