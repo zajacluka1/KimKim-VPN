@@ -16,9 +16,13 @@ public interface IPipePeerValidator
 /// Accepts only the one GUI executable installed beside the packaged service.
 /// A directory-prefix check would also trust every other EXE placed under the package root.
 /// </summary>
-public sealed class ProcessImagePeerValidator(string allowedClientImagePath) : IPipePeerValidator
+public sealed class ProcessImagePeerValidator(
+    string allowedClientImagePath,
+    bool requirePackageIdentity = false) : IPipePeerValidator
 {
     private const uint ProcessQueryLimitedInformation = 0x1000;
+    private const int ErrorInsufficientBuffer = 122;
+    private const string ExpectedPackageFamilyName = "KimKim.KimKim-VPN_zhvq60q6py7sy";
 
     /// <summary>
     /// Package root for local development. The expected GUI executable is resolved as
@@ -27,6 +31,7 @@ public sealed class ProcessImagePeerValidator(string allowedClientImagePath) : I
     public const string AllowedDirectoryVariable = "KIMKIM_IPC_ALLOWED_DIR";
 
     private readonly string _allowedImagePath = NormalizeImagePath(allowedClientImagePath);
+    private readonly bool _requirePackageIdentity = requirePackageIdentity;
 
     /// <summary>Exact GUI image path accepted by the service.</summary>
     public string AllowedImagePath => _allowedImagePath;
@@ -40,8 +45,11 @@ public sealed class ProcessImagePeerValidator(string allowedClientImagePath) : I
                 return false;
             }
 
-            var image = GetFullImageName(pid);
-            return image is not null && IsAllowedImage(image);
+            var identity = GetProcessIdentity(pid, _requirePackageIdentity);
+            return identity is not null
+                && IsAllowedImage(identity.Value.ImagePath)
+                && (!_requirePackageIdentity
+                    || string.Equals(identity.Value.PackageFamilyName, ExpectedPackageFamilyName, StringComparison.OrdinalIgnoreCase));
         }
         catch (Exception ex) when (ex is ArgumentException or Win32Exception or InvalidOperationException or IOException)
         {
@@ -74,9 +82,10 @@ public sealed class ProcessImagePeerValidator(string allowedClientImagePath) : I
     public static ProcessImagePeerValidator ForServiceDirectory(string serviceDirectory, string? allowedDirectoryOverride = null)
     {
         string packageRoot;
-        if (!string.IsNullOrWhiteSpace(allowedDirectoryOverride))
+        var isDevelopmentOverride = !string.IsNullOrWhiteSpace(allowedDirectoryOverride);
+        if (isDevelopmentOverride)
         {
-            packageRoot = allowedDirectoryOverride;
+            packageRoot = allowedDirectoryOverride!;
         }
         else
         {
@@ -85,13 +94,14 @@ public sealed class ProcessImagePeerValidator(string allowedClientImagePath) : I
         }
 
         return new ProcessImagePeerValidator(
-            Path.Combine(packageRoot, "VpnClient.App", "VpnClient.App.exe"));
+            Path.Combine(packageRoot, "VpnClient.App", "VpnClient.App.exe"),
+            requirePackageIdentity: !isDevelopmentOverride);
     }
 
     private static string NormalizeImagePath(string path)
         => Path.GetFullPath(path).TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar);
 
-    private static string? GetFullImageName(uint processId)
+    private static ProcessIdentity? GetProcessIdentity(uint processId, bool includePackageIdentity)
     {
         var handle = OpenProcess(ProcessQueryLimitedInformation, false, processId);
         if (handle == IntPtr.Zero)
@@ -106,15 +116,37 @@ public sealed class ProcessImagePeerValidator(string allowedClientImagePath) : I
                 return null;
             }
 
-            var buffer = new StringBuilder(32768);
-            var size = (uint)buffer.Capacity;
-            return QueryFullProcessImageName(handle, 0, buffer, ref size) ? buffer.ToString() : null;
+            var imageBuffer = new StringBuilder(32768);
+            var imageLength = (uint)imageBuffer.Capacity;
+            if (!QueryFullProcessImageName(handle, 0, imageBuffer, ref imageLength))
+            {
+                return null;
+            }
+
+            var packageFamilyName = includePackageIdentity ? ReadPackageFamilyName(handle) : null;
+            return new ProcessIdentity(imageBuffer.ToString(), packageFamilyName);
         }
         finally
         {
             CloseHandle(handle);
         }
     }
+
+    private static string? ReadPackageFamilyName(IntPtr process)
+    {
+        uint length = 0;
+        var result = GetPackageFamilyName(process, ref length, null);
+        if (result != ErrorInsufficientBuffer || length == 0)
+        {
+            return null;
+        }
+
+        var buffer = new StringBuilder((int)length);
+        result = GetPackageFamilyName(process, ref length, buffer);
+        return result == 0 ? buffer.ToString() : null;
+    }
+
+    private readonly record struct ProcessIdentity(string ImagePath, string? PackageFamilyName);
 
     [DllImport("kernel32.dll", SetLastError = true)]
     private static extern bool GetNamedPipeClientProcessId(Microsoft.Win32.SafeHandles.SafePipeHandle pipe, out uint clientProcessId);
@@ -124,6 +156,9 @@ public sealed class ProcessImagePeerValidator(string allowedClientImagePath) : I
 
     [DllImport("kernel32.dll", SetLastError = true)]
     private static extern uint GetProcessId(IntPtr process);
+
+    [DllImport("kernel32.dll", CharSet = CharSet.Unicode)]
+    private static extern int GetPackageFamilyName(IntPtr process, ref uint packageFamilyNameLength, StringBuilder? packageFamilyName);
 
     [DllImport("kernel32.dll", CharSet = CharSet.Unicode, SetLastError = true)]
     private static extern bool QueryFullProcessImageName(IntPtr process, uint flags, StringBuilder imageName, ref uint size);
