@@ -47,7 +47,9 @@ dotnet run --project src/VpnClient.App
 имени администратора (её каталоги в `C:\ProgramData\KimKimVPN` доступны только SYSTEM и
 администраторам). Служба принимает команды только от процессов из каталога пакета; при
 ручном запуске каталог GUI задаётся переменной `KIMKIM_IPC_ALLOWED_DIR` (без неё связка
-GUI ↔ служба в дереве исходников не установится).
+GUI ↔ служба в дереве исходников не установится). For dev GUI clients, the
+expected service image can be pinned with `KIMKIM_IPC_EXPECTED_SERVER_IMAGE`;
+packaged clients ignore this override.
 
 ## Интерфейс
 
@@ -124,8 +126,10 @@ Partner Center. Пакет не подписывается (Store подписы
 
 Pull requests run the Windows build and test suites. The dedicated
 `security-hardening` workflow additionally runs CodeQL for C# and GitHub
-Actions, audits direct and transitive NuGet packages, and reviews dependency
-changes. Dependabot checks NuGet and GitHub Actions updates weekly.
+Actions, audits direct and transitive NuGet packages, and checks the pinned
+sing-box binary hash while recording sing-box/Wintun provenance. Dependabot
+checks NuGet and GitHub Actions updates weekly. Dependency Review is currently
+unavailable because GitHub Dependency Graph is disabled for this repository.
 
 See [docs/security-hardening.md](docs/security-hardening.md) for implemented
 controls and the separate Windows VM evidence still required for service
