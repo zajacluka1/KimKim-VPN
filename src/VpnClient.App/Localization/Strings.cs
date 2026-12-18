@@ -124,6 +124,8 @@ public static class Strings
         public const string CatalogFailedHint = "CatalogFailedHint";
         public const string Retry = "Retry";
         public const string SettingsSaveError = "SettingsSaveError";
+        public const string ThirdPartyServerWarningTitle = "ThirdPartyServerWarningTitle";
+        public const string ThirdPartyServerWarningBody = "ThirdPartyServerWarningBody";
     }
 
     private static readonly Dictionary<string, string> English = new()
@@ -227,6 +229,8 @@ public static class Strings
         [Keys.CatalogFailed] = "Couldn't load the server list",
         [Keys.CatalogFailedHint] = "Check your internet connection and try again.",
         [Keys.Retry] = "Retry",
+        [Keys.ThirdPartyServerWarningTitle] = "Third-party server privacy",
+        [Keys.ThirdPartyServerWarningBody] = "Servers in this catalog are operated by independent third parties, not by KimKim. Their operators may see your IP address, connection times, traffic volume, destination addresses, and any traffic that is not protected by end-to-end encryption. KimKim does not operate or independently audit these servers and cannot guarantee each operator's logging or privacy practices. Connect only to servers you trust.",
     };
 
     private static readonly Dictionary<string, string> Spanish = new()
@@ -330,6 +334,8 @@ public static class Strings
         [Keys.CatalogFailed] = "No se pudo cargar la lista de servidores",
         [Keys.CatalogFailedHint] = "Comprueba tu conexión a Internet e inténtalo de nuevo.",
         [Keys.Retry] = "Reintentar",
+        [Keys.ThirdPartyServerWarningTitle] = "Privacidad de servidores de terceros",
+        [Keys.ThirdPartyServerWarningBody] = "Los servidores de este catálogo son operados por terceros independientes, no por KimKim. Sus operadores pueden ver tu dirección IP, las horas de conexión, el volumen de tráfico, las direcciones de destino y el tráfico que no esté protegido mediante cifrado de extremo a extremo. KimKim no opera ni audita de forma independiente estos servidores y no puede garantizar las prácticas de registro o privacidad de cada operador. Conéctate únicamente a servidores en los que confíes.",
     };
 
     private static string _language = "en";
