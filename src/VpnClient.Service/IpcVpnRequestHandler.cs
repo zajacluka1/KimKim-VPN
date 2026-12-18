@@ -1,7 +1,9 @@
 using System.Text.Json;
+using VpnClient.Core.Errors;
 using VpnClient.Core.Interfaces;
 using VpnClient.Core.Models;
 using VpnClient.Ipc;
+using VpnClient.Infrastructure.ConfigurationParsing;
 using VpnClient.Vpn.Connection;
 
 namespace VpnClient.Service;
@@ -38,6 +40,20 @@ public sealed class IpcVpnRequestHandler : IIpcRequestHandler, IIpcClientSession
             {
                 var request = payload?.Deserialize<ConnectRequestDto>()
                     ?? throw new ArgumentException("connect payload is missing");
+                try
+                {
+                    VpnServerConfigurationValidator.Validate(request.Server, request.Configuration);
+                }
+                catch (InvalidDataException ex)
+                {
+                    throw new VpnException(new VpnError(
+                        VpnErrorCode.InvalidConfiguration,
+                        "Server configuration is invalid",
+                        ex.Message,
+                        isRetryable: false,
+                        ex));
+                }
+
                 _resolver.Put(request.Server.ConfigurationReference, request.Configuration);
                 if (command == IpcCommands.Reconnect)
                 {
