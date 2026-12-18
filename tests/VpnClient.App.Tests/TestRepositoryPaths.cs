@@ -1,3 +1,5 @@
+using System.IO;
+
 namespace VpnClient.App.Tests;
 
 /// <summary>Finds the checkout root from the test output path, independent of SourceLink/path mapping.</summary>
