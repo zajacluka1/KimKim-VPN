@@ -29,6 +29,7 @@ This document records the controls implemented in the `security/store-hardening`
 - The configuration reference is recomputed from the normalized configuration using SHA-256 and must match both the server reference and identifier.
 - The server host and port must match the configuration host and port.
 - Literal loopback/private/link-local/multicast/documentation/reserved IP endpoints and obvious local DNS names are rejected.
+- Before a privileged connection, the service resolves every DNS name and rejects the whole answer set if any A/AAAA address is private, local, link-local, multicast, documentation, or reserved. It pins the selected public IP into the sing-box configuration, preferring IPv4 where available and using IPv6 for IPv6-only nodes. The original TLS server name / SNI / Reality identity remains unchanged, so sing-box does not perform a second DNS lookup for the endpoint after validation.
 - The privileged service no longer honours `KIMKIM_ENGINE_BIN`; it launches the sing-box executable shipped beside the service in the MSIX package.
 - The service-side pushed configuration cache is bounded to eight entries and cleared after the service's orderly disconnect path.
 - The sing-box engine and its validation subprocess are assigned to Windows Job Objects configured with `KILL_ON_JOB_CLOSE`, so Windows terminates them when the controlling service exits or crashes.
@@ -84,6 +85,7 @@ For every clean-VM run, save:
 - Wintun adapter/driver inventory before install, while connected, after disconnect, after forced termination, and after uninstall;
 - IPv4/IPv6 route and DNS snapshots at the same points;
 - IPC negative-test results (wrong image path, wrong package family, service pipe squatting, unknown command, duplicate request ID, malformed frame, oversized frame, forged configuration reference, altered endpoint, private literal endpoint);
+- DNS-pinning test results for public A/AAAA answers, mixed public/private answers, all-private answers, empty answers, IPv6-only nodes, and preserved TLS SNI;
 - sing-box/Wintun versions, official release URLs, signature verification output, and expected/actual SHA-256 values; attach the Actions `third-party-binary-provenance` artifact.
 
 Do not state that LocalSystem is technically indispensable, that all routes are always restored, or that upstream server configurations are cryptographically signed until the relevant test/evidence exists.
