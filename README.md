@@ -120,6 +120,17 @@ Partner Center. Пакет не подписывается (Store подписы
 
 Нестандартный код выхода (≠0) при ошибке любого обязательного этапа.
 
+## Security checks
+
+Pull requests run the Windows build and test suites. The dedicated
+`security-hardening` workflow additionally runs CodeQL for C# and GitHub
+Actions, audits direct and transitive NuGet packages, and reviews dependency
+changes. Dependabot checks NuGet and GitHub Actions updates weekly.
+
+See [docs/security-hardening.md](docs/security-hardening.md) for implemented
+controls and the separate Windows VM evidence still required for service
+privileges, Wintun/TUN cleanup, driver provenance, and MSIX lifecycle.
+
 ## Хранилище данных
 
 `%LOCALAPPDATA%\KimKimVPN\` (GUI): settings.json, cache/ (каталог + ключ
