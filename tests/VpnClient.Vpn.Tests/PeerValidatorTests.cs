@@ -58,7 +58,7 @@ public sealed class PeerValidatorTests
 
         var validator = ProcessImagePeerValidator.ForServiceDirectory(root);
 
-        Assert.Equal(root, validator.AllowedRoot); // у корня диска нет родителя
+        Assert.Equal(Path.Combine(root, "VpnClient.App", "VpnClient.App.exe"), validator.AllowedImagePath); // у корня диска нет родителя
     }
 
     /// <summary>Реальный pipe: клиент из разрешённого каталога (сам тест-хост) проходит проверку и получает ответ.</summary>
