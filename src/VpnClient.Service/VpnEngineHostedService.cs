@@ -102,8 +102,9 @@ public sealed class VpnEngineHostedService : BackgroundService
 
         var handler = new IpcVpnRequestHandler(manager, resolver, reconnectCoordinator, stoppingToken);
 
-        // ACL pipe пускает всех Authenticated Users: команды под SYSTEM принимает только наш GUI —
-        // образ процесса клиента обязан лежать в каталоге пакета.
+        // The pipe ACL is limited to SYSTEM and interactive users. In packaged mode,
+        // the peer validator additionally requires the exact GUI executable and the
+        // expected MSIX package family identity; development override disables PFN check.
         var peerValidator = ProcessImagePeerValidator.ForServiceDirectory(
             engineDirectory,
             Environment.GetEnvironmentVariable(ProcessImagePeerValidator.AllowedDirectoryVariable));
