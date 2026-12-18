@@ -1,0 +1,109 @@
+name: security-hardening
+
+on:
+  push:
+    branches:
+      - main
+      - "security/**"
+  pull_request:
+    branches:
+      - main
+      - "ui/msix-brand-assets"
+  schedule:
+    - cron: "17 4 * * 1"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: security-hardening-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  windows-security-gates:
+    name: Windows build, tests and dependency audit
+    runs-on: windows-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: 10.0.x
+          cache: true
+          cache-dependency-path: |
+            Directory.Packages.props
+            **/*.csproj
+
+      - name: Restore
+        run: dotnet restore VpnClient.slnx
+
+      - name: Build
+        run: dotnet build VpnClient.slnx -c Release --no-restore --nologo -p:ContinuousIntegrationBuild=true
+
+      - name: Test Core
+        run: dotnet test tests/VpnClient.Core.Tests/VpnClient.Core.Tests.csproj -c Release --no-build --nologo
+
+      - name: Test Infrastructure and connection payload validation
+        run: dotnet test tests/VpnClient.Infrastructure.Tests/VpnClient.Infrastructure.Tests.csproj -c Release --no-build --nologo
+
+      - name: Test VPN, IPC protocol and peer validation
+        run: dotnet test tests/VpnClient.Vpn.Tests/VpnClient.Vpn.Tests.csproj -c Release --no-build --nologo
+
+      - name: Test WPF application
+        run: dotnet test tests/VpnClient.App.Tests/VpnClient.App.Tests.csproj -c Release --no-build --nologo
+
+      - name: Audit direct and transitive NuGet dependencies
+        shell: pwsh
+        run: |
+          $report = dotnet list VpnClient.slnx package --vulnerable --include-transitive 2>&1
+          $report | Write-Output
+          if ($LASTEXITCODE -ne 0) {
+            throw "NuGet vulnerability audit command failed."
+          }
+          $text = $report -join "`n"
+          if ($text -match '(?im)^\s*>\s+\S+\s+\S+\s+(Critical|High|Moderate|Low)\b') {
+            throw "Vulnerable NuGet dependencies were found. Update the affected packages before merging."
+          }
+
+  codeql:
+    name: CodeQL (C# and GitHub Actions)
+    runs-on: windows-latest
+    timeout-minutes: 45
+    permissions:
+      contents: read
+      security-events: write
+      pull-requests: read
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: 10.0.x
+
+      - uses: github/codeql-action/init@v3
+        with:
+          languages: csharp, actions
+
+      - name: Build for CodeQL
+        run: |
+          dotnet restore VpnClient.slnx
+          dotnet build VpnClient.slnx -c Release --no-restore --nologo
+
+      - uses: github/codeql-action/analyze@v3
+        with:
+          category: "/language:csharp-and-actions"
+
+  dependency-review:
+    name: Dependency review
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      pull-requests: read
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/dependency-review-action@v4
+        with:
+          fail-on-severity: moderate
