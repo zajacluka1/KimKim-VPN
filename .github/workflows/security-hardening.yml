@@ -36,6 +36,49 @@ jobs:
             Directory.Packages.props
             **/*.csproj
 
+      - name: Verify and record bundled native binaries
+        shell: pwsh
+        run: |
+          $components = @(
+            @{ Name = "sing-box"; Path = "spike/singbox/sing-box.exe"; ExpectedSha256 = "8F30682EE198855440D2A7FE070D5D3653793B2D01BB8C85EEA88F93BBE7C8B9" },
+            @{ Name = "Wintun"; Path = "spike/wintun/wintun/bin/amd64/wintun.dll"; ExpectedSha256 = "" }
+          )
+          $report = @()
+          foreach ($component in $components) {
+            if (-not (Test-Path -LiteralPath $component.Path -PathType Leaf)) {
+              throw "Bundled native component is missing: $($component.Path)"
+            }
+
+            $file = Get-Item -LiteralPath $component.Path
+            $hash = (Get-FileHash -LiteralPath $file.FullName -Algorithm SHA256).Hash
+            $signature = Get-AuthenticodeSignature -LiteralPath $file.FullName
+            $publisher = if ($signature.SignerCertificate) { $signature.SignerCertificate.Subject } else { "unsigned-or-no-embedded-signature" }
+            $productVersion = $file.VersionInfo.ProductVersion
+            $report += [pscustomobject]@{
+              Component = $component.Name
+              Path = $component.Path
+              ProductVersion = $productVersion
+              SHA256 = $hash
+              AuthenticodeStatus = $signature.Status.ToString()
+              Signer = $publisher
+            }
+
+            if ($component.ExpectedSha256 -and $hash -ne $component.ExpectedSha256) {
+              throw "$($component.Name) SHA-256 mismatch. Expected $($component.ExpectedSha256), got $hash"
+            }
+          }
+
+          $report | Format-List | Out-String | Tee-Object -FilePath third-party-binary-provenance.txt
+          Get-Content third-party-binary-provenance.txt
+
+      - name: Upload native binary provenance report
+        uses: actions/upload-artifact@v4
+        with:
+          name: third-party-binary-provenance
+          path: third-party-binary-provenance.txt
+          if-no-files-found: error
+          retention-days: 90
+
       - name: Restore
         run: dotnet restore VpnClient.slnx
 
