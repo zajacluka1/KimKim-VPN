@@ -12,7 +12,9 @@ This document records the controls implemented in the `security/store-hardening`
 
 ### GUI-to-service trust boundary
 - Packaged service mode accepts only the exact `VpnClient.App\\VpnClient.App.exe` image path.
-- Packaged mode also checks the connecting process Package Family Name against the Store package identity.
+- Packaged mode also checks the connecting process Package Family Name against the package identity read from the running service itself; no publisher-derived PFN constant is hard-coded.
+- The GUI authenticates the pipe server before sending any command or credentials: it checks the server PID, exact service executable path, and (in packaged mode) matching Package Family Name. A local process that squats on the well-known pipe name is rejected.
+- Development clients can pin the expected service executable with `KIMKIM_IPC_EXPECTED_SERVER_IMAGE`; this override is ignored by packaged clients.
 - Development mode can use `KIMKIM_IPC_ALLOWED_DIR`; this explicitly disables the package-family check and is not the Store trust path.
 - The pipe ACL is narrower than `Authenticated Users`: SYSTEM and interactive users are granted access, then the process/package checks are applied.
 - Only known IPC commands are accepted. Request IDs and command tokens are length/control-character checked; active duplicate request IDs are rejected.
