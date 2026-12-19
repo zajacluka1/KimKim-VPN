@@ -1,0 +1,111 @@
+name: Windows VM MSIX validation
+
+on:
+  workflow_dispatch:
+  pull_request:
+    branches: [main]
+    paths:
+      - "src/**"
+      - "build/**"
+      - "spike/msix/**"
+      - "spike/singbox/**"
+      - "spike/wintun/**"
+      - "Directory.*"
+      - "VpnClient.slnx"
+      - ".github/workflows/windows-vm-validation.yml"
+  push:
+    branches: [main]
+    paths:
+      - "src/**"
+      - "build/**"
+      - "spike/msix/**"
+      - "spike/singbox/**"
+      - "spike/wintun/**"
+      - "Directory.*"
+      - "VpnClient.slnx"
+      - ".github/workflows/windows-vm-validation.yml"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: windows-vm-validation-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  install-service-lifecycle:
+    name: Install MSIX and validate packaged service
+    runs-on: windows-latest
+    timeout-minutes: 60
+    steps:
+      - name: Checkout
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+
+      - name: Setup .NET 10
+        uses: actions/setup-dotnet@67a3573c9a986a3f9c594539f4ab511d57bb3ce9 # v4
+        with:
+          dotnet-version: 10.0.x
+          cache: true
+          cache-dependency-path: |
+            Directory.Packages.props
+            **/*.csproj
+
+      - name: Build signed VM MSIX
+        shell: pwsh
+        run: ./build/publish.ps1 -SkipTests -Msix -Sign
+
+      - name: Install package and exercise service lifecycle
+        id: validation
+        shell: pwsh
+        continue-on-error: true
+        run: |
+          ./build/validate-msix-vm.ps1 -PackagePath "build/KimKimVPN-dev.msix" -CertificatePath "build/KimKimVPN-dev.cer" -ReportDirectory "build/vm-validation"
+
+      - name: Capture Windows deployment diagnostics
+        if: always()
+        shell: pwsh
+        run: |
+          $directory = "build/vm-validation"
+          New-Item -ItemType Directory -Path $directory -Force | Out-Null
+          try {
+            Get-AppxPackage -Name "KimKimVPN" -ErrorAction SilentlyContinue |
+              Format-List * | Out-String | Set-Content "$directory/appx-package-final.txt"
+            Get-Service -Name "KimKimVpnService" -ErrorAction SilentlyContinue |
+              Format-List * | Out-String | Set-Content "$directory/service-final.txt"
+            Get-CimInstance Win32_Service -Filter "Name='KimKimVpnService'" -ErrorAction SilentlyContinue |
+              Format-List * | Out-String | Set-Content "$directory/service-cim-final.txt"
+            Get-WinEvent -LogName "Microsoft-Windows-AppXDeploymentServer/Operational" -MaxEvents 100 -ErrorAction SilentlyContinue |
+              Select-Object TimeCreated, Id, LevelDisplayName, Message |
+              Format-List | Out-String | Set-Content "$directory/appx-deployment-events.txt"
+            pnputil.exe /enum-drivers | Set-Content "$directory/driver-store.txt"
+            Get-NetAdapter -IncludeHidden | Format-List * | Out-String | Set-Content "$directory/network-adapters.txt"
+            Get-NetRoute -AddressFamily IPv4 | Format-Table -AutoSize | Out-String | Set-Content "$directory/ipv4-routes.txt"
+            Get-NetRoute -AddressFamily IPv6 | Format-Table -AutoSize | Out-String | Set-Content "$directory/ipv6-routes.txt"
+            Get-DnsClientServerAddress | Format-List * | Out-String | Set-Content "$directory/dns-servers.txt"
+            Get-CimInstance Win32_OperatingSystem | Select-Object Caption, Version, BuildNumber, OSArchitecture |
+              ConvertTo-Json | Set-Content "$directory/os.json"
+          } catch {
+            "Diagnostic collection error: $($_.Exception)" | Add-Content "$directory/diagnostics-errors.txt"
+          }
+
+      - name: Upload Windows VM evidence
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: kimkim-windows-vm-validation-${{ github.run_number }}
+          path: |
+            build/vm-validation/
+            build/KimKimVPN-dev.msix
+            build/KimKimVPN-dev.cer
+            build/INSTALL-ON-VM.txt
+          if-no-files-found: warn
+          retention-days: 30
+
+      - name: Fail if package installation or service lifecycle validation failed
+        if: steps.validation.outcome == 'failure'
+        shell: pwsh
+        run: |
+          if (Test-Path "build/vm-validation/report.json") {
+            Get-Content "build/vm-validation/report.json"
+          }
+          throw "Windows VM MSIX validation failed. Download the kimkim-windows-vm-validation artifact for diagnostics."

@@ -131,7 +131,15 @@ Partner Center. Пакет не подписывается (Store подписы
 
 Оба workflow запускаются вручную или автоматически при изменениях исходников, скрипта публикации, движка и MSIX-манифестов в PR в `main` и при push в `main`. Они используют .NET 10 и актуальный `build/publish.ps1`; тесты выполняет отдельный CI workflow.
 
-Для следующей отправки в Store увеличьте `Version` в `spike/msix/Package.appxmanifest.store.xml` и проверьте, что `DisplayName` зарезервировано в Partner Center.
+### Windows VM integration validation
+
+Workflow **Windows VM MSIX validation** builds a fresh signed development MSIX on a clean GitHub-hosted GitHub-hosted Windows runner VM, verifies its signature with SignTool, trusts the temporary development certificate, and attempts a real AppX deployment. If installation succeeds, it verifies package identity, the packaged `KimKimVpnService` registration and LocalSystem account, exercises service start/stop, and removes the package. The temporary certificate is removed afterwards.
+
+Every run uploads a diagnostic artifact (including the structured JSON report, transcript, AppX deployment events, service state, driver inventory, network adapters, IPv4/IPv6 routes, DNS servers, and package/certificate files), including when validation fails. A failed deployment is intentionally a failed check; its AppX deployment activity and event log should be inspected rather than treating a successful build as proof of installability.
+
+This hosted-runner test covers package deployment and service lifecycle only. It does **not** create a VPN connection or prove Wintun TUN traffic, DNS leak prevention, route restoration after forced process termination/reboot, or Windows 10 compatibility. Those require a dedicated interactive Windows 10/11 VM test. The Store-signed package and Store restricted-capability approval are also outside this development-certificate test.
+
+For the next Store submission, increase `Version` in `spike/msix/Package.appxmanifest.store.xml` and verify that `DisplayName` is reserved in Partner Center.
 
 ## Security checks
 

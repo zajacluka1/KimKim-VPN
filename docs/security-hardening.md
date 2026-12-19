@@ -108,3 +108,27 @@ For every clean-VM run, save:
 - sing-box/Wintun versions, official release URLs, signature verification output, and expected/actual SHA-256 values; attach the Actions `third-party-binary-provenance` artifact.
 
 Do not state that LocalSystem is technically indispensable, that all routes are always restored, or that upstream server configurations are cryptographically signed until the relevant test/evidence exists.
+
+
+## Automated Windows VM validation
+
+`.github/workflows/windows-vm-validation.yml` builds a signed development MSIX on a clean
+GitHub-hosted GitHub-hosted Windows runner runner and attempts a real AppX deployment. The validation
+script records package identity, service registration/account, start/stop lifecycle, and
+before/after snapshots of adapters, Wintun-related PnP drivers, IPv4/IPv6 routes, and DNS.
+It removes the package and the temporary development certificate from both LocalMachine Root and Trusted People stores in its cleanup path; the root trust is limited to the disposable hosted runner.
+The workflow uploads a diagnostic artifact on success or failure, including AppX deployment
+events, service details, driver-store inventory, network state, transcript, and a JSON report.
+
+A deployment rejection caused by restricted packaged-service capabilities is a meaningful
+test failure, not a reason to bypass the platform policy. Inspect the AppX deployment activity
+and event log from the artifact. Do not remove `packagedServices` or `localSystemServices`,
+or weaken the service account, merely to make this runner test pass.
+
+This hosted runner can validate package deployment and SCM lifecycle when Windows permits
+the operation. It does not establish an end-to-end VPN tunnel, Wintun data-plane operation,
+DNS leak resistance, route cleanup after forced termination/reboot, LocalService/NetworkService
+equivalence, or Windows 10 behaviour. Those remain separate tests on a dedicated Windows 10/11
+VM with a supported interactive network environment. The development-signed package test
+also does not substitute for installing the Store-signed package or obtaining Store approval
+for restricted capabilities.

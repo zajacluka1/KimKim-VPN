@@ -98,8 +98,12 @@ Write-Host "Total size: $totalMb MB; layout: $publishRoot"
 # 7. MSIX (без подписи; подпись — Store либо сертификатом стенда).
 if ($Msix) {
     $makeappx = Get-ChildItem "C:/Program Files (x86)/Windows Kits/10/bin" -Recurse -Filter makeappx.exe `
-        -ErrorAction SilentlyContinue | Where-Object { $_.FullName -match "x64" } | Select-Object -First 1
+        -ErrorAction SilentlyContinue |
+        Where-Object { $_.FullName -match "x64" } |
+        Sort-Object { try { [version]$_.Directory.Parent.Name } catch { [version]"0.0" } } -Descending |
+        Select-Object -First 1
     if (-not $makeappx) { Fail "makeappx.exe not found (Windows SDK required)" }
+    Write-Host "Windows SDK MakeAppx: $($makeappx.FullName)"
 
     $msixLayout = "build/msix-layout"
     if (Test-Path $msixLayout) { Remove-Item $msixLayout -Recurse -Force }
@@ -202,8 +206,12 @@ if ($Msix) {
 
     if ($Sign) {
         $signtool = Get-ChildItem "C:/Program Files (x86)/Windows Kits/10/bin" -Recurse -Filter signtool.exe `
-            -ErrorAction SilentlyContinue | Where-Object { $_.FullName -match "x64" } | Select-Object -First 1
+            -ErrorAction SilentlyContinue |
+            Where-Object { $_.FullName -match "x64" } |
+            Sort-Object { try { [version]$_.Directory.Parent.Name } catch { [version]"0.0" } } -Descending |
+            Select-Object -First 1
         if (-not $signtool) { Fail "signtool.exe not found (Windows SDK required)" }
+        Write-Host "Windows SDK SignTool: $($signtool.FullName)"
 
         # Переиспользуем существующий дев-сертификат, чтобы прошлые установки не отваливались.
         $cert = Get-ChildItem Cert:\CurrentUser\My -CodeSigningCert -ErrorAction SilentlyContinue |
