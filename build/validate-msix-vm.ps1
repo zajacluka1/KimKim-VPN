@@ -71,15 +71,7 @@ try {
 
     $cert = New-Object System.Security.Cryptography.X509Certificates.X509Certificate2($CertificatePath)
     $results.certificateThumbprint = $cert.Thumbprint
-    $signature = Get-AuthenticodeSignature -FilePath $PackagePath
-    Write-Host "MSIX Authenticode status: $($signature.Status)"
-    if ($signature.Status -ne "Valid") {
-        throw "The development MSIX signature is not valid: $($signature.Status)"
-    }
-    if ($signature.SignerCertificate.Thumbprint -ne $cert.Thumbprint) {
-        throw "MSIX signer thumbprint does not match the supplied certificate."
-    }
-
+    Write-Host "MSIX signature is verified by SignTool in the workflow before installation."
     $store = New-Object System.Security.Cryptography.X509Certificates.X509Store(
         [System.Security.Cryptography.X509Certificates.StoreName]::TrustedPeople,
         [System.Security.Cryptography.X509Certificates.StoreLocation]::LocalMachine)
@@ -157,31 +149,29 @@ catch {
     } catch {}
 }
 finally {
-    if ($installedPackage) {
-        try {
-            $current = Get-AppxPackage -Name "KimKimVPN" | Select-Object -First 1
-            if ($current) {
-                $svc = Get-Service -Name "KimKimVpnService" -ErrorAction SilentlyContinue
-                if ($svc -and $svc.Status -ne "Stopped") {
-                    Stop-Service -Name "KimKimVpnService" -Force -ErrorAction SilentlyContinue
-                }
-                Remove-AppxPackage -Package $current.PackageFullName -ErrorAction Stop
+    try {
+        $current = Get-AppxPackage -Name "KimKimVPN" -ErrorAction SilentlyContinue | Select-Object -First 1
+        if ($current) {
+            $svc = Get-Service -Name "KimKimVpnService" -ErrorAction SilentlyContinue
+            if ($svc -and $svc.Status -ne "Stopped") {
+                Stop-Service -Name "KimKimVpnService" -Force -ErrorAction SilentlyContinue
             }
-            $remaining = Get-AppxPackage -Name "KimKimVPN" -ErrorAction SilentlyContinue
-            if ($remaining) { throw "KimKimVPN package remains registered after removal." }
+            Remove-AppxPackage -Package $current.PackageFullName -ErrorAction Stop
+        }
+        $remaining = Get-AppxPackage -Name "KimKimVPN" -ErrorAction SilentlyContinue
+        if ($remaining) { throw "KimKimVPN package remains registered after removal." }
+        if ($results.packageInstall -eq "passed") {
             $results.packageRemoval = "passed"
             $results.cleanup = "passed"
-        } catch {
-            $results.packageRemoval = "failed"
-            $results.cleanup = "failed"
-            $results.errors += "Package cleanup failed: $($_.Exception.ToString())"
-            $failed = $true
+        } else {
+            $results.packageRemoval = "not-applicable-install-failed"
+            $results.cleanup = "passed"
         }
-    } elseif ($results.packageInstall -eq "passed") {
-        $results.packageRemoval = "not-verified"
-    } else {
-        $results.packageRemoval = "not-applicable-install-failed"
-        $results.cleanup = "not-applicable"
+    } catch {
+        $results.packageRemoval = "failed"
+        $results.cleanup = "failed"
+        $results.errors += "Package cleanup failed: $($_.Exception.ToString())"
+        $failed = $true
     }
 
     if ($certAdded -and $cert) {
