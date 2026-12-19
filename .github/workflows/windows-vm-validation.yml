@@ -29,13 +29,13 @@ permissions:
   contents: read
 
 concurrency:
-  group: windows-vm-validation-\${{ github.ref }}
+  group: windows-vm-validation-${{ github.ref }}
   cancel-in-progress: true
 
 jobs:
   install-service-lifecycle:
     name: Install MSIX and validate packaged service
-    runs-on: windows-2022
+    runs-on: windows-latest
     timeout-minutes: 60
     steps:
       - name: Checkout
@@ -103,7 +103,7 @@ jobs:
         if: always()
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
-          name: kimkim-windows-vm-validation-\${{ github.run_number }}
+          name: kimkim-windows-vm-validation-${{ github.run_number }}
           path: |
             build/vm-validation/
             build/KimKimVPN-dev.msix
