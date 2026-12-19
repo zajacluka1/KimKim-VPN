@@ -132,3 +132,21 @@ equivalence, or Windows 10 behaviour. Those remain separate tests on a dedicated
 VM with a supported interactive network environment. The development-signed package test
 also does not substitute for installing the Store-signed package or obtaining Store approval
 for restricted capabilities.
+
+
+### Recorded Windows VM result — 2026-12-19
+
+The main-branch run [`50438428850`](https://github.com/zajacluka1/KimKim-VPN/actions/runs/50438428850) completed successfully on a clean GitHub-hosted Windows Server 2025 runner (build 26100). Its uploaded `kimkim-windows-vm-validation-28` artifact contains the signed development MSIX, transcript, diagnostics, and `report.json`.
+
+The report records:
+- MSIX signature verification and package installation: **passed**.
+- Package identity: `KimKimVPN_ba57q03m374ce`, status `Ok`.
+- Packaged service registration: `KimKimVpnService`, automatic startup, running after install, service account `LocalSystem`.
+- Explicit service start/stop lifecycle: **passed**.
+- Package removal and temporary development-certificate cleanup: **passed**.
+- No validation errors. Adapter inventory (8), IPv4 routes (18), IPv6 routes (8), and DNS entries (6) were identical in the before/after snapshots; no Wintun PnP driver was present before or after this install-only test.
+- Installed package SHA-256: `6ECDBD7BD0B680B660B69987D44A6D60F9285CE6FB0546C60DE45D9179CB2756`.
+
+The same run's package contains the exact pinned sing-box 1.14.10 executable, `libcronet.dll`, and Wintun DLL hashes recorded above in both the service and app payloads. The separate `security-hardening` run [`50438428872`](https://github.com/zajacluka1/KimKim-VPN/actions/runs/50438428872) completed successfully, including CodeQL, build, all test projects, NuGet audit, and the third-party binary provenance report.
+
+**Scope limitation:** this is a development-certificate package install/service lifecycle test on Windows Server 2025. It does not create a VPN connection or exercise the Wintun data plane, DNS leak protection, crash/reboot route cleanup, LocalService/NetworkService comparison, Windows 10, or the Store-signed package. It does not reverse or satisfy Microsoft's restricted-capability certification decision. Keep those items open until their dedicated tests and Store review are completed.
