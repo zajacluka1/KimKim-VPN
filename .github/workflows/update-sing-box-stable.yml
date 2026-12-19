@@ -110,7 +110,7 @@ jobs:
           $oldArchiveHash = [regex]::Match($pinBlock, 'ArchiveSha256 = "([A-Fa-f0-9]{64})"').Groups[1].Value
           $oldEngineHash = [regex]::Match($securityWorkflow, 'Name = "sing-box"; Path = "spike/singbox/sing-box.exe"; ExpectedSha256 = "([A-Fa-f0-9]{64})"').Groups[1].Value
           if (-not $oldVersion -or -not $oldArchiveHash -or -not $oldEngineHash) { throw "The current sing-box provenance pin is incomplete." }
-          if ($oldVersion -eq $version) { throw "sing-box $version is already the pinned version." }
+          if ($oldVersion -eq $version) { Write-Host "sing-box $version is already pinned; no update is needed."; exit 0 }
 
           $oldArchive = "spike/sing-box-$oldVersion-windows-amd64.zip"
           if (-not (Test-Path -LiteralPath $oldArchive -PathType Leaf)) {
