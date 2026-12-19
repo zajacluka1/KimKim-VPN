@@ -84,6 +84,9 @@ jobs:
           Expand-Archive -LiteralPath $archivePath -DestinationPath $extractPath -Force
           $engine = @(Get-ChildItem -LiteralPath $extractPath -Filter "sing-box.exe" -File -Recurse)
           if ($engine.Count -ne 1) { throw "Expected exactly one sing-box.exe in the official archive; found $($engine.Count)." }
+          $cronetPath = "spike/singbox/libcronet.dll"
+          if (-not (Test-Path -LiteralPath $cronetPath -PathType Leaf)) { throw "The separately bundled libcronet.dll is missing." }
+          Copy-Item -LiteralPath $cronetPath -Destination $engine[0].Directory.FullName -Force
           $engineOutput = (& $engine[0].FullName version 2>&1 | Out-String).Trim()
           if ($LASTEXITCODE -ne 0 -or $engineOutput -notmatch "(?m)^sing-box version $([regex]::Escape($version))\b") {
             throw "Downloaded engine reports an unexpected version: $engineOutput"
