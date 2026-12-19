@@ -48,7 +48,6 @@ if ([IO.Path]::GetFullPath($cronet[0].FullName) -ne [IO.Path]::GetFullPath($expe
   throw "Unexpected libcronet.dll path in official release archive: $($cronet[0].FullName)"
 }
 $cronetHash = (Get-FileHash -LiteralPath $cronet[0].FullName -Algorithm SHA256).Hash.ToLowerInvariant()
-Copy-Item -LiteralPath $cronet[0].FullName -Destination $engine[0].Directory.FullName -Force
 Copy-Item -LiteralPath $cronet[0].FullName -Destination "spike/singbox/libcronet.dll" -Force
 $engineOutput = (& $engine[0].FullName version 2>&1 | Out-String).Trim()
 if ($LASTEXITCODE -ne 0 -or $engineOutput -notmatch "(?m)^sing-box version $([regex]::Escape($version))\b") {
