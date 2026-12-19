@@ -21,6 +21,12 @@ public sealed class VpnServerConfigurationValidatorTests
     [InlineData("::1")]
     [InlineData("fe80::1")]
     [InlineData("fc00::1")]
+    [InlineData("4000::1")]
+    [InlineData("2001:db8::1")]
+    [InlineData("2001:10::1")]
+    [InlineData("2002:0808:0808::1")]
+    [InlineData("3fff::1")]
+    [InlineData("5f00::1")]
     [InlineData("localhost")]
     [InlineData("localhost.")]
     [InlineData("router")]
@@ -34,6 +40,16 @@ public sealed class VpnServerConfigurationValidatorTests
     {
         var (server, configuration) = CreateValidRequest(host);
         Assert.Throws<InvalidDataException>(() => VpnServerConfigurationValidator.Validate(server, configuration));
+    }
+
+    [Theory]
+    [InlineData("64:ff9b::808:808", true)]
+    [InlineData("64:ff9b::a00:1", false)]
+    public void Handles_the_well_known_nat64_prefix_by_validating_its_embedded_ipv4(
+        string address,
+        bool expectedPublic)
+    {
+        Assert.Equal(expectedPublic, VpnServerConfigurationValidator.IsPublicAddress(System.Net.IPAddress.Parse(address)));
     }
 
     [Fact]

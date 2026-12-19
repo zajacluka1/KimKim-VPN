@@ -183,13 +183,23 @@ public static class VpnServerConfigurationValidator
 
         if (address.AddressFamily == System.Net.Sockets.AddressFamily.InterNetworkV6)
         {
+            var ipv6Bytes = address.GetAddressBytes();
+            if (IsIpv6WellKnownNat64Prefix(ipv6Bytes))
+            {
+                // The well-known NAT64 prefix is globally reachable. Permit it only
+                // when the embedded IPv4 endpoint is itself globally routable.
+                return IsNonPublicAddress(new IPAddress(ipv6Bytes[12..16]));
+            }
+
             return address.Equals(IPAddress.IPv6Any)
                 || address.Equals(IPAddress.IPv6Loopback)
                 || address.IsIPv6LinkLocal
                 || address.IsIPv6Multicast
                 || IsIpv6SiteLocalAddress(address)
                 || IsIpv6UniqueLocalAddress(address)
-                || IsIpv6DocumentationAddress(address);
+                || IsIpv6DocumentationAddress(address)
+                || !IsIpv6GlobalUnicast(ipv6Bytes)
+                || IsIpv6SpecialPurposeRange(ipv6Bytes);
         }
 
         var bytes = address.GetAddressBytes();
@@ -209,6 +219,35 @@ public static class VpnServerConfigurationValidator
             || (first == 198 && second is 18 or 19)
             || (first == 198 && second == 51 && bytes[2] == 100)
             || (first == 203 && second == 0 && bytes[2] == 113);
+    }
+
+    private static bool IsIpv6GlobalUnicast(byte[] bytes)
+        // IANA defines the assignable IPv6 global-unicast range as 2000::/3.
+        => bytes.Length == 16 && (bytes[0] & 0xe0) == 0x20;
+
+    private static bool IsIpv6WellKnownNat64Prefix(byte[] bytes)
+    {
+        if (bytes.Length != 16
+            || bytes[0] != 0x00
+            || bytes[1] != 0x64
+            || bytes[2] != 0xff
+            || bytes[3] != 0x9b)
+        {
+            return false;
+        }
+
+        return bytes.AsSpan(4, 8).IndexOfAnyExcept((byte)0) < 0;
+    }
+
+    private static bool IsIpv6SpecialPurposeRange(byte[] bytes)
+    {
+        // These special-purpose ranges are not accepted as general-purpose VPN server endpoints.
+        // The entire 2001::/23 IETF protocol-assignment block is rejected conservatively,
+        // including its more-specific special-purpose allocations. 2002::/16 is 6to4;
+        // 3fff::/20 is reserved for documentation.
+        return (bytes[0] == 0x20 && bytes[1] == 0x01 && (bytes[2] & 0xfe) == 0x00)
+            || (bytes[0] == 0x20 && bytes[1] == 0x02)
+            || (bytes[0] == 0x3f && bytes[1] == 0xff && (bytes[2] & 0xf0) == 0x00);
     }
 
     private static bool IsIpv6UniqueLocalAddress(IPAddress address)
