@@ -12,6 +12,7 @@ namespace VpnClient.Infrastructure.ServerCatalog;
 /// </summary>
 public sealed partial class SubscriptionKeyProvider
 {
+    private const int MaxHomePageResponseBytes = 1024 * 1024;
     private static readonly TimeSpan CacheTtl = TimeSpan.FromHours(12);
 
     private readonly HttpClient _http;
@@ -112,7 +113,10 @@ public sealed partial class SubscriptionKeyProvider
                 return null;
             }
 
-            var html = await response.Content.ReadAsStringAsync(cancellationToken);
+            var html = await BoundedHttpContentReader.ReadUtf8Async(
+                response.Content,
+                MaxHomePageResponseBytes,
+                cancellationToken);
             var input = SubscriptionInputRegex().Match(html);
             if (!input.Success)
             {
@@ -122,7 +126,7 @@ public sealed partial class SubscriptionKeyProvider
             var key = KeyRegex().Match(input.Value).Groups[1].Value;
             return key.Length == 0 ? null : key;
         }
-        catch (Exception ex) when (ex is HttpRequestException or TaskCanceledException)
+        catch (Exception ex) when (ex is HttpRequestException or TaskCanceledException or InvalidDataException)
         {
             return null;
         }
