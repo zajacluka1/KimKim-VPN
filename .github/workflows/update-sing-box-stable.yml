@@ -27,7 +27,7 @@ concurrency:
 
 jobs:
   prepare-update:
-    name: Verify upstream release and open update PR
+    name: Verify upstream release and prepare update branch
     runs-on: windows-latest
     timeout-minutes: 20
     steps:
@@ -38,7 +38,7 @@ jobs:
           fetch-depth: 0
           persist-credentials: true
 
-      - name: Verify release, update pinned binary and open PR
+      - name: Verify release, update pinned binary and push review branch
         shell: pwsh
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
