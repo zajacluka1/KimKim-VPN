@@ -83,9 +83,12 @@ public sealed class VpnServiceIpcServer : IAsyncDisposable
             {
                 await SessionAsync(pipe, cancellationToken);
             }
-            catch (Exception ex) when (ex is IOException or ObjectDisposedException)
+            catch (Exception ex) when (ex is IOException or InvalidDataException or ObjectDisposedException)
             {
-                _logger.LogInformation("IPC client disconnected");
+                // InvalidDataException derives from SystemException, not IOException.
+                // Treat malformed frames/envelopes as a bad client session, not a
+                // service-fatal exception: dispose this pipe and accept the next GUI.
+                _logger.LogWarning(ex, "IPC client session rejected or disconnected");
             }
             finally
             {
