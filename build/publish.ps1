@@ -132,29 +132,61 @@ if ($Msix) {
         $packagePath = "build/store/{0}_{1}_x64.msix" -f $manifestXml.Package.Identity.Name, $manifestXml.Package.Identity.Version
     }
 
-    # Ассеты: обязательные логотипы пакета. Если дизайн-иконок нет — плейсхолдеры.
-    New-Item -ItemType Directory -Path "$msixLayout/assets" | Out-Null
-    Add-Type -AssemblyName System.Drawing
+    # MSIX artwork is version-controlled; no GDI+ placeholders are generated at build time.
+    $assetSource = Join-Path $root "spike/msix/assets"
+    $assetTarget = Join-Path $msixLayout "assets"
+    New-Item -ItemType Directory -Path $assetTarget -Force | Out-Null
+
     $logos = @(
-        @{ Name = "Square300x300Logo"; Size = 300 },
-        @{ Name = "Square150x150Logo"; Size = 150 },
-        @{ Name = "Square44x44Logo"; Size = 44 },
-        @{ Name = "StoreLogo"; Size = 100 }
+        @{ Name = "Square300x300Logo.png"; Size = 300 },
+        @{ Name = "Square150x150Logo.png"; Size = 150 },
+        @{ Name = "Square44x44Logo.png"; Size = 44 },
+        @{ Name = "StoreLogo.png"; Size = 100 }
     )
+
     foreach ($logo in $logos) {
-        $png = "$msixLayout/assets/$($logo.Name).png"
-        if (Test-Path $png) { continue }
-        $size = $logo.Size
-        $bitmap = New-Object System.Drawing.Bitmap($size, $size)
-        $graphics = [System.Drawing.Graphics]::FromImage($bitmap)
-        $graphics.Clear([System.Drawing.Color]::FromArgb(37, 99, 235))
-        $graphics.SmoothingMode = [System.Drawing.Drawing2D.SmoothingMode]::AntiAlias
-        $dotBrush = New-Object System.Drawing.SolidBrush([System.Drawing.Color]::FromArgb(34, 197, 94))
-        $pad = [int]($size * 0.3)
-        $graphics.FillEllipse($dotBrush, $pad, $pad, $size - 2 * $pad, $size - 2 * $pad)
-        $graphics.Dispose()
-        $bitmap.Save($png, [System.Drawing.Imaging.ImageFormat]::Png)
-        $bitmap.Dispose()
+        $sourcePng = Join-Path $assetSource $logo.Name
+        if (-not (Test-Path -LiteralPath $sourcePng -PathType Leaf)) {
+            Fail "required MSIX logo not found: $sourcePng"
+        }
+
+        $stream = $null
+        try {
+            $stream = [System.IO.File]::OpenRead($sourcePng)
+            $header = New-Object byte[] 24
+            $read = $stream.Read($header, 0, $header.Length)
+            if ($read -ne $header.Length) {
+                Fail "invalid PNG (header too short): $sourcePng"
+            }
+
+            $signature = [byte[]](137, 80, 78, 71, 13, 10, 26, 10)
+            for ($i = 0; $i -lt $signature.Length; $i++) {
+                if ($header[$i] -ne $signature[$i]) {
+                    Fail "asset is not a PNG: $sourcePng"
+                }
+            }
+
+            if ([System.Text.Encoding]::ASCII.GetString($header, 12, 4) -ne "IHDR") {
+                Fail "invalid PNG IHDR: $sourcePng"
+            }
+
+            $width = [int]($header[16] * 16777216 + $header[17] * 65536 + $header[18] * 256 + $header[19])
+            $height = [int]($header[20] * 16777216 + $header[21] * 65536 + $header[22] * 256 + $header[23])
+        }
+        catch {
+            Fail "cannot validate MSIX logo '$sourcePng': $($_.Exception.Message)"
+        }
+        finally {
+            if ($stream) { $stream.Dispose() }
+        }
+
+        if ($width -ne $logo.Size -or $height -ne $logo.Size) {
+            Fail "wrong MSIX logo size for $sourcePng : expected $($logo.Size)x$($logo.Size), got ${width}x${height}"
+        }
+
+        $destinationPng = Join-Path $assetTarget $logo.Name
+        Copy-Item -LiteralPath $sourcePng -Destination $destinationPng -Force
+        Write-Host "MSIX asset: $($logo.Name) ($width x $height)" -ForegroundColor Green
     }
 
     & $makeappx.FullName pack /d $msixLayout /p $packagePath /o
