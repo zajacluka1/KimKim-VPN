@@ -52,6 +52,44 @@ public class SubscriptionDecoderTests
     }
 
     [Fact]
+    public void Rejects_oversized_raw_subscription_body()
+    {
+        var raw = new string('x', SubscriptionDecoder.MaxRawCharacters + 1);
+
+        Assert.False(SubscriptionDecoder.TryDecode(raw, out var links));
+        Assert.Empty(links);
+    }
+
+    [Fact]
+    public void Rejects_a_share_link_that_exceeds_the_length_limit()
+    {
+        var raw = "vless://host/" + new string('x', SubscriptionDecoder.MaxShareLinkCharacters);
+
+        Assert.False(SubscriptionDecoder.TryDecode(raw, out var links));
+        Assert.Empty(links);
+    }
+
+    [Fact]
+    public void Rejects_a_subscription_with_too_many_share_links()
+    {
+        var raw = string.Join(
+            "\n",
+            Enumerable.Repeat("trojan://pw@host:443#node", SubscriptionDecoder.MaxShareLinks + 1));
+
+        Assert.False(SubscriptionDecoder.TryDecode(raw, out var links));
+        Assert.Empty(links);
+    }
+
+    [Fact]
+    public void Rejects_base64_that_decodes_to_invalid_utf8()
+    {
+        var raw = Convert.ToBase64String([0xff, 0xfe, 0x80]);
+
+        Assert.False(SubscriptionDecoder.TryDecode(raw, out var links));
+        Assert.Empty(links);
+    }
+
+    [Fact]
     public void Garbage_body_fails()
     {
         Assert.False(SubscriptionDecoder.TryDecode("!!!not-base64-and-no-links!!!", out _));
