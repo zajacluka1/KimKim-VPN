@@ -8,8 +8,8 @@ using VpnClient.Core.Errors;
 namespace VpnClient.Ipc;
 
 /// <summary>
-/// IPC-сервер службы на named pipe. ACL: SYSTEM — полный доступ,
-/// Authenticated Users — чтение/запись (анонимный доступ исключён).
+/// IPC-сервер службы на named pipe. ACL разрешает SYSTEM и интерактивные пользовательские
+/// процессы; после подключения peer validator дополнительно требует точный GUI image path.
 /// Один клиент (GUI); после его отключения pipe пересоздаётся.
 /// </summary>
 public sealed class VpnServiceIpcServer : IAsyncDisposable
@@ -18,6 +18,10 @@ public sealed class VpnServiceIpcServer : IAsyncDisposable
     private readonly IIpcRequestHandler _handler;
     private readonly ILogger<VpnServiceIpcServer> _logger;
     private readonly IPipePeerValidator? _peerValidator;
+    private const int MaxConcurrentRequests = 4;
+    private const int MaxRequestIdLength = 64;
+    private const int MaxCommandLength = 64;
+
     private readonly SemaphoreSlim _writeGate = new(1, 1);
     private NamedPipeServerStream? _current;
     private CancellationTokenSource? _sessionCts;
@@ -79,9 +83,12 @@ public sealed class VpnServiceIpcServer : IAsyncDisposable
             {
                 await SessionAsync(pipe, cancellationToken);
             }
-            catch (Exception ex) when (ex is IOException or ObjectDisposedException)
+            catch (Exception ex) when (ex is IOException or InvalidDataException or ObjectDisposedException)
             {
-                _logger.LogInformation("IPC client disconnected");
+                // InvalidDataException derives from SystemException, not IOException.
+                // Treat malformed frames/envelopes as a bad client session, not a
+                // service-fatal exception: dispose this pipe and accept the next GUI.
+                _logger.LogWarning(ex, "IPC client session rejected or disconnected");
             }
             finally
             {
@@ -151,7 +158,10 @@ public sealed class VpnServiceIpcServer : IAsyncDisposable
         }
 
         using var sessionCts = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+        using var inFlightLimit = new SemaphoreSlim(MaxConcurrentRequests, MaxConcurrentRequests);
         var inFlightCommands = new List<Task>();
+        var activeRequestIds = new HashSet<string>(StringComparer.Ordinal);
+        var activeRequestIdsGate = new object();
         _sessionCts = sessionCts;
         try
         {
@@ -163,76 +173,117 @@ public sealed class VpnServiceIpcServer : IAsyncDisposable
                     return;
                 }
 
-                if (message.Type != "req" || message.Id is null || message.Command is null)
+                if (message.Type != "req"
+                    || !IsValidProtocolToken(message.Id, MaxRequestIdLength)
+                    || !IsValidProtocolToken(message.Command, MaxCommandLength))
                 {
-                    continue;
+                    throw new InvalidDataException("Malformed IPC request envelope.");
                 }
 
-                var requestId = message.Id;
-                var command = message.Command;
-                var payload = message.Payload;
-                var sessionToken = sessionCts.Token;
-                // Always start a request already read from the pipe. Individual
-                // commands decide whether to honor session cancellation (automatic
-                // Reconnect deliberately uses the service lifetime token instead).
-                var commandTask = Task.Run(async () =>
+                var requestId = message.Id!;
+                var command = message.Command!;
+                if (!IsKnownCommand(command))
                 {
-                    IpcEnvelope response;
-                    try
+                    throw new InvalidDataException("Unknown IPC command.");
+                }
+
+                lock (activeRequestIdsGate)
+                {
+                    if (!activeRequestIds.Add(requestId))
                     {
-                        var result = await _handler.HandleAsync(command, payload, sessionToken);
-                        response = IpcEnvelope.Response(requestId, ok: true, payload: result);
+                        throw new InvalidDataException("Duplicate IPC request identifier.");
                     }
-                    catch (VpnException ex)
+                }
+
+                var sessionToken = sessionCts.Token;
+                try
+                {
+                    await inFlightLimit.WaitAsync(sessionToken).ConfigureAwait(false);
+                }
+                catch (OperationCanceledException) when (sessionToken.IsCancellationRequested)
+                {
+                    lock (activeRequestIdsGate)
                     {
-                        _logger.LogWarning("IPC {Command} failed [{Code}]: {Tech}",
-                            command, ex.Error.Code, ex.Error.TechnicalDescription);
-                        response = IpcEnvelope.Response(
-                            requestId,
-                            ok: false,
-                            errorCode: ex.Error.Code.ToString(),
-                            errorMessage: ex.Error.UserMessage);
-                    }
-                    catch (OperationCanceledException) when (sessionToken.IsCancellationRequested)
-                    {
-                        return;
-                    }
-                    catch (Exception ex)
-                    {
-                        _logger.LogError(ex, "IPC command {Command} failed", command);
-                        response = IpcEnvelope.Response(
-                            requestId,
-                            ok: false,
-                            errorCode: VpnErrorCode.UnexpectedError.ToString(),
-                            errorMessage: "Operation failed");
+                        activeRequestIds.Remove(requestId);
                     }
 
+                    break;
+                }
+
+                // Keep the task list bounded for long-lived pipe sessions. Only active
+                // operations need to be awaited during session teardown.
+                inFlightCommands.RemoveAll(static task => task.IsCompleted);
+                var payload = message.Payload;
+                var commandTask = Task.Run(async () =>
+                {
                     try
                     {
-                        await _writeGate.WaitAsync(sessionToken);
+                        IpcEnvelope response;
                         try
                         {
-                            await IpcProtocol.WriteAsync(pipe, response, sessionToken);
+                            var result = await _handler.HandleAsync(command, payload, sessionToken);
+                            response = IpcEnvelope.Response(requestId, ok: true, payload: result);
                         }
-                        finally
+                        catch (VpnException ex)
                         {
-                            _writeGate.Release();
+                            _logger.LogWarning("IPC {Command} failed [{Code}]: {Tech}",
+                                command, ex.Error.Code, ex.Error.TechnicalDescription);
+                            response = IpcEnvelope.Response(
+                                requestId,
+                                ok: false,
+                                errorCode: ex.Error.Code.ToString(),
+                                errorMessage: ex.Error.UserMessage);
                         }
-                    }
-                    catch (OperationCanceledException) when (sessionToken.IsCancellationRequested)
-                    {
-                        // The client left while its command was still running.
-                    }
-                    catch (Exception writeEx) when (writeEx is IOException or ObjectDisposedException)
-                    {
+                        catch (OperationCanceledException) when (sessionToken.IsCancellationRequested)
+                        {
+                            return;
+                        }
+                        catch (Exception ex)
+                        {
+                            _logger.LogError(ex, "IPC command {Command} failed", command);
+                            response = IpcEnvelope.Response(
+                                requestId,
+                                ok: false,
+                                errorCode: VpnErrorCode.UnexpectedError.ToString(),
+                                errorMessage: "Operation failed");
+                        }
+
                         try
                         {
-                            sessionCts.Cancel();
+                            await _writeGate.WaitAsync(sessionToken);
+                            try
+                            {
+                                await IpcProtocol.WriteAsync(pipe, response, sessionToken);
+                            }
+                            finally
+                            {
+                                _writeGate.Release();
+                            }
                         }
-                        catch (ObjectDisposedException)
+                        catch (OperationCanceledException) when (sessionToken.IsCancellationRequested)
                         {
-                            // Session cleanup already disposed the source.
+                            // The client left while its command was still running.
                         }
+                        catch (Exception writeEx) when (writeEx is IOException or ObjectDisposedException)
+                        {
+                            try
+                            {
+                                sessionCts.Cancel();
+                            }
+                            catch (ObjectDisposedException)
+                            {
+                                // Session cleanup already disposed the source.
+                            }
+                        }
+                    }
+                    finally
+                    {
+                        lock (activeRequestIdsGate)
+                        {
+                            activeRequestIds.Remove(requestId);
+                        }
+
+                        inFlightLimit.Release();
                     }
                 }, CancellationToken.None);
                 inFlightCommands.Add(commandTask);
@@ -260,6 +311,19 @@ public sealed class VpnServiceIpcServer : IAsyncDisposable
         }
     }
 
+    private static bool IsValidProtocolToken(string? value, int maxLength)
+        => !string.IsNullOrWhiteSpace(value)
+            && value.Length <= maxLength
+            && !value.Any(char.IsControl);
+
+    private static bool IsKnownCommand(string command)
+        => command is IpcCommands.Connect
+            or IpcCommands.Reconnect
+            or IpcCommands.Disconnect
+            or IpcCommands.State
+            or IpcCommands.Statistics
+            or IpcCommands.SetRecoveryDelegated;
+
     private NamedPipeServerStream CreatePipe()
     {
         var security = new PipeSecurity();
@@ -268,7 +332,7 @@ public sealed class VpnServiceIpcServer : IAsyncDisposable
             PipeAccessRights.FullControl,
             AccessControlType.Allow));
         security.AddAccessRule(new PipeAccessRule(
-            new SecurityIdentifier(WellKnownSidType.AuthenticatedUserSid, null),
+            new SecurityIdentifier(WellKnownSidType.InteractiveSid, null),
             PipeAccessRights.ReadWrite,
             AccessControlType.Allow));
 

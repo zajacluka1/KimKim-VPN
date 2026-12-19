@@ -1,6 +1,5 @@
 using System.IO;
 using System.Reflection;
-using System.Runtime.CompilerServices;
 using System.Text.RegularExpressions;
 using System.Windows;
 using System.Windows.Media;
@@ -17,9 +16,7 @@ public sealed class LocalizationAndThemeTests
 
     private static readonly Regex IndexedColor = new(@"\[(\w+)\]", RegexOptions.Compiled);
 
-    private static string TestDirectory([CallerFilePath] string sourceFile = "") => Path.GetDirectoryName(sourceFile)!;
-
-    private static string AppDirectory => Path.GetFullPath(Path.Combine(TestDirectory(), "..", "..", "src", "VpnClient.App"));
+    private static string AppDirectory => TestRepositoryPaths.AppDirectory;
 
     private static Dictionary<string, string> Table(string name)
         => (Dictionary<string, string>)typeof(Strings).GetField(name, BindingFlags.NonPublic | BindingFlags.Static)!.GetValue(null)!;
@@ -158,7 +155,7 @@ public sealed class LocalizationAndThemeTests
     [Fact]
     public void User_facing_sources_do_not_expose_internal_names()
     {
-        string[] internalNames = ["v2nodes", "sing-box", "singbox", "vless", "vmess", "trojan", "shadowsocks", "hysteria", "tuic", "clash", "wireguard", "openvpn", "ikev2", "wintun", "kill switch"];
+        string[] internalNames = ["sing-box", "singbox", "vless", "vmess", "trojan", "shadowsocks", "hysteria", "tuic", "clash", "wireguard", "openvpn", "ikev2", "wintun", "kill switch"];
         var separator = $"{Path.DirectorySeparatorChar}";
         var userFacingFolders = new[] { "Localization", "Views", "ViewModels" }
             .Select(folder => Path.Combine(AppDirectory, folder) + separator);
@@ -170,6 +167,16 @@ public sealed class LocalizationAndThemeTests
             .ToList();
 
         Assert.NotEmpty(files);
+
+        // The catalogue source must be disclosed to users, but its name must not
+        // spread into unrelated labels, pages, logs, or diagnostics.
+        var providerMentions = files
+            .Where(file => File.ReadAllText(file).Contains("v2nodes", StringComparison.OrdinalIgnoreCase))
+            .ToList();
+        var providerDisclosure = Assert.Single(providerMentions);
+        Assert.EndsWith(Path.Combine("Localization", "Strings.cs"), providerDisclosure, StringComparison.OrdinalIgnoreCase);
+        Assert.Contains("v2nodes.com", File.ReadAllText(providerDisclosure), StringComparison.OrdinalIgnoreCase);
+
         foreach (var file in files)
         {
             var text = File.ReadAllText(file).ToLowerInvariant();

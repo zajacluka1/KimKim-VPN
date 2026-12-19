@@ -1,0 +1,217 @@
+name: security-hardening
+
+on:
+  push:
+    branches:
+      - main
+      - "security/**"
+  pull_request:
+    branches:
+      - main
+      - "ui/msix-brand-assets"
+  schedule:
+    - cron: "17 4 * * 1"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: security-hardening-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  windows-security-gates:
+    name: Windows build, tests and dependency audit
+    runs-on: windows-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+
+      - uses: actions/setup-dotnet@67a3573c9a986a3f9c594539f4ab511d57bb3ce9 # v4
+        with:
+          dotnet-version: 10.0.x
+          cache: true
+          cache-dependency-path: |
+            Directory.Packages.props
+            **/*.csproj
+
+      - name: Verify and record bundled native binaries
+        shell: pwsh
+        run: |
+          $nativeRoot = Join-Path $env:RUNNER_TEMP "kimkim-native-provenance"
+          New-Item -ItemType Directory -Path $nativeRoot -Force | Out-Null
+
+          $upstream = @{
+            "sing-box" = @{
+              Url = "https://github.com/SagerNet/sing-box/releases/download/v1.14.4/sing-box-1.14.4-windows-amd64.zip"
+              ArchiveSha256 = "99185D75D314A07DBBA4A130C8AD986CBEB629A07927975636B341CA61F991DF"
+              FilePath = "spike/singbox/sing-box.exe"
+              ArchiveRelativePath = "sing-box-1.14.4-windows-amd64/sing-box.exe"
+              ExpectedVersion = "1.14.4"
+            }
+            "Wintun" = @{
+              Url = "https://www.wintun.net/builds/wintun-0.14.1.zip"
+              ArchiveSha256 = "07C256185D6EE3652E09FA55C0B673E2624B565E02C4B9091C79CA7D2F24EF51"
+              FilePath = "spike/wintun/wintun/bin/amd64/wintun.dll"
+              ArchiveRelativePath = "wintun/bin/amd64/wintun.dll"
+              ExpectedVersion = "0.14.1"
+            }
+          }
+
+          $upstreamEvidence = @{}
+          foreach ($name in $upstream.Keys) {
+            $component = $upstream[$name]
+            $archive = Join-Path $nativeRoot "$name.zip"
+            $extract = Join-Path $nativeRoot $name
+            Invoke-WebRequest -Uri $component.Url -OutFile $archive
+            $archiveHash = (Get-FileHash -LiteralPath $archive -Algorithm SHA256).Hash
+            if ($archiveHash -ne $component.ArchiveSha256) {
+              throw "$name upstream archive SHA-256 mismatch. Expected $($component.ArchiveSha256), got $archiveHash"
+            }
+
+            Expand-Archive -LiteralPath $archive -DestinationPath $extract -Force
+            $officialFilePath = Join-Path $extract $component.ArchiveRelativePath
+            if (-not (Test-Path -LiteralPath $officialFilePath -PathType Leaf)) {
+              throw "Could not find $($component.ArchiveRelativePath) in the verified upstream $name archive."
+            }
+
+            $officialFileHash = (Get-FileHash -LiteralPath $officialFilePath -Algorithm SHA256).Hash
+            $bundledFile = Get-Item -LiteralPath $component.FilePath
+            $bundledFileHash = (Get-FileHash -LiteralPath $bundledFile.FullName -Algorithm SHA256).Hash
+            if ($officialFileHash -ne $bundledFileHash) {
+              throw "$name bundle does not match the file extracted from its verified upstream release archive."
+            }
+
+            $upstreamEvidence[$name] = @{
+              ArchiveUrl = $component.Url
+              ArchiveSha256 = $archiveHash
+              ExtractedFileSha256 = $officialFileHash
+              BundledFileMatchesUpstream = $true
+            }
+          }
+
+          $components = @(
+            @{ Name = "sing-box"; Path = "spike/singbox/sing-box.exe"; ExpectedSha256 = "8F30682EE198855440D2A7FE070D5D3653793B2D01BB8C85EEA88F93BBE7C8B9" },
+            @{ Name = "Wintun"; Path = "spike/wintun/wintun/bin/amd64/wintun.dll"; ExpectedSha256 = "E5DA8447DC2C320EDC0FC52FA01885C103DE8C118481F683643CACC3220DAFCE" }
+          )
+          $report = @()
+          foreach ($component in $components) {
+            $file = Get-Item -LiteralPath $component.Path
+            $hash = (Get-FileHash -LiteralPath $file.FullName -Algorithm SHA256).Hash
+            $signature = Get-AuthenticodeSignature -LiteralPath $file.FullName
+            $publisher = if ($signature.SignerCertificate) { $signature.SignerCertificate.Subject } else { "unsigned-or-no-embedded-signature" }
+            $productVersion = $file.VersionInfo.ProductVersion
+
+            if ($component.Name -eq "Wintun") {
+              if ($productVersion -ne "0.14.1") {
+                throw "Unexpected Wintun file version. Expected 0.14.1, got: $productVersion"
+              }
+              if ($signature.Status -ne [System.Management.Automation.SignatureStatus]::Valid) {
+                throw "Wintun must have a valid Authenticode signature. Actual status: $($signature.Status)"
+              }
+              if ($publisher -notmatch '^CN=WireGuard LLC(?:,|$)') {
+                throw "Wintun signer mismatch. Expected WireGuard LLC, got: $publisher"
+              }
+            }
+
+            if ($component.Name -eq "sing-box") {
+              if ($signature.Status -ne [System.Management.Automation.SignatureStatus]::NotSigned) {
+                throw "The pinned sing-box release is expected to be unsigned; investigate a changed signing state."
+              }
+
+              $versionOutput = (& $file.FullName version 2>&1 | Out-String).Trim()
+              if ($LASTEXITCODE -ne 0 -or $versionOutput -notmatch [regex]::Escape($upstream[$component.Name].ExpectedVersion)) {
+                throw "Unexpected sing-box runtime version. Expected $($upstream[$component.Name].ExpectedVersion), got: $versionOutput"
+              }
+              $productVersion = $versionOutput
+            }
+
+            if ($component.ExpectedSha256 -and $hash -ne $component.ExpectedSha256) {
+              throw "$($component.Name) bundled SHA-256 mismatch. Expected $($component.ExpectedSha256), got $hash"
+            }
+
+            $evidence = $upstreamEvidence[$component.Name]
+            $report += [pscustomobject]@{
+              Component = $component.Name
+              Path = $component.Path
+              ProductVersion = $productVersion
+              SHA256 = $hash
+              AuthenticodeStatus = $signature.Status.ToString()
+              Signer = $publisher
+              UpstreamArchiveUrl = $evidence.ArchiveUrl
+              UpstreamArchiveSHA256 = $evidence.ArchiveSha256
+              UpstreamExtractedFileSHA256 = $evidence.ExtractedFileSha256
+              BundledFileMatchesUpstream = $evidence.BundledFileMatchesUpstream
+            }
+          }
+
+          $report | Format-List | Out-String | Tee-Object -FilePath third-party-binary-provenance.txt
+          Get-Content third-party-binary-provenance.txt
+
+      - name: Upload native binary provenance report
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: third-party-binary-provenance
+          path: third-party-binary-provenance.txt
+          if-no-files-found: error
+          retention-days: 90
+
+      - name: Restore
+        run: dotnet restore VpnClient.slnx
+
+      - name: Build
+        run: dotnet build VpnClient.slnx -c Release --no-restore --nologo -p:ContinuousIntegrationBuild=true
+
+      - name: Test Core
+        run: dotnet test tests/VpnClient.Core.Tests/VpnClient.Core.Tests.csproj -c Release --no-build --nologo
+
+      - name: Test Infrastructure and connection payload validation
+        run: dotnet test tests/VpnClient.Infrastructure.Tests/VpnClient.Infrastructure.Tests.csproj -c Release --no-build --nologo
+
+      - name: Test VPN, IPC protocol and peer validation
+        run: dotnet test tests/VpnClient.Vpn.Tests/VpnClient.Vpn.Tests.csproj -c Release --no-build --nologo
+
+      - name: Test WPF application
+        run: dotnet test tests/VpnClient.App.Tests/VpnClient.App.Tests.csproj -c Release --no-build --nologo
+
+      - name: Audit direct and transitive NuGet dependencies
+        shell: pwsh
+        run: |
+          $report = dotnet list VpnClient.slnx package --vulnerable --include-transitive 2>&1
+          $report | Write-Output
+          if ($LASTEXITCODE -ne 0) {
+            throw "NuGet vulnerability audit command failed."
+          }
+          $text = $report -join "`n"
+          if ($text -match '(?im)^\s*>\s+\S+\s+\S+\s+(Critical|High|Moderate|Low)\b') {
+            throw "Vulnerable NuGet dependencies were found. Update the affected packages before merging."
+          }
+
+  codeql:
+    name: CodeQL (C# and GitHub Actions)
+    runs-on: windows-latest
+    timeout-minutes: 45
+    permissions:
+      contents: read
+      security-events: write
+      pull-requests: read
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+
+      - uses: actions/setup-dotnet@67a3573c9a986a3f9c594539f4ab511d57bb3ce9 # v4
+        with:
+          dotnet-version: 10.0.x
+
+      - uses: github/codeql-action/init@107d1bed955603d0450c957e04541fd3660ec063 # v3
+        with:
+          languages: csharp, actions
+
+      - name: Build for CodeQL
+        run: |
+          dotnet restore VpnClient.slnx
+          dotnet build VpnClient.slnx -c Release --no-restore --nologo
+
+      - uses: github/codeql-action/analyze@107d1bed955603d0450c957e04541fd3660ec063 # v3
+        with:
+          category: "/language:csharp-and-actions"

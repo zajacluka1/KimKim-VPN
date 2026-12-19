@@ -18,6 +18,8 @@ namespace VpnClient.Infrastructure.ServerCatalog;
 /// </summary>
 public sealed class V2NodesCatalogProvider : IServerCatalogProvider, IConfigurationResolver
 {
+    private const int MaxSubscriptionResponseBytes = 8 * 1024 * 1024;
+
     private readonly TimeSpan _cacheTtl;
     private readonly HttpClient _http;
     private readonly SubscriptionKeyProvider _keyProvider;
@@ -115,7 +117,24 @@ public sealed class V2NodesCatalogProvider : IServerCatalogProvider, IConfigurat
                         isRetryable: true));
                 }
 
-                var raw = await response.Content.ReadAsStringAsync(cancellationToken);
+                string raw;
+                try
+                {
+                    raw = await BoundedHttpContentReader.ReadUtf8Async(
+                        response.Content,
+                        MaxSubscriptionResponseBytes,
+                        cancellationToken);
+                }
+                catch (InvalidDataException ex)
+                {
+                    throw new VpnException(new VpnError(
+                        VpnErrorCode.SourceUnavailable,
+                        "Server source is unavailable",
+                        "Subscription response exceeded the size limit or was not valid UTF-8",
+                        isRetryable: false,
+                        ex));
+                }
+
                 if (!SubscriptionDecoder.TryDecode(raw, out var links))
                 {
                     throw new VpnException(new VpnError(

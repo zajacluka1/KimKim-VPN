@@ -1,3 +1,4 @@
+using VpnClient.Core.Errors;
 using System.Net;
 using VpnClient.Infrastructure.ServerCatalog;
 
@@ -28,6 +29,22 @@ public class SubscriptionKeyProviderTests : IDisposable
         var key = await provider.GetKeyAsync();
 
         Assert.Equal("ABC123DEF456", key);
+    }
+
+    [Fact]
+    public async Task Fails_when_homepage_exceeds_the_response_size_limit_and_no_seed_exists()
+    {
+        var config = new V2NodesSourceConfig
+        {
+            HomePageUrl = "https://unit.test/",
+            SeedKey = null,
+        };
+        var oversizedHtml = new string('x', 1024 * 1024 + 1);
+        using var handler = new FakeHttpHandler(_ => FakeHttpHandler.Text(oversizedHtml));
+        using var http = new HttpClient(handler);
+        var provider = new SubscriptionKeyProvider(http, config, Path.Combine(_tempDir, "oversized-key.txt"));
+
+        await Assert.ThrowsAsync<VpnException>(() => provider.GetKeyAsync());
     }
 
     [Fact]

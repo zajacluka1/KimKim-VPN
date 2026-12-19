@@ -77,7 +77,7 @@ public class IpcRoundtripTests : IAsyncDisposable
 
         var serverTask = Task.Run(() => server.RunAsync(_serverCts.Token));
 
-        await using var client = new VpnServiceIpcClient(_pipeName);
+        await using var client = new VpnServiceIpcClient(_pipeName, Environment.ProcessPath);
         await client.ConnectAsync(TimeSpan.FromSeconds(5));
 
         var guiState = new VpnStateMachine();
@@ -139,7 +139,7 @@ public class IpcRoundtripTests : IAsyncDisposable
         handler.Server = server;
         var serverTask = Task.Run(() => server.RunAsync(_serverCts.Token));
 
-        await using var client = new VpnServiceIpcClient(_pipeName);
+        await using var client = new VpnServiceIpcClient(_pipeName, Environment.ProcessPath);
         await client.ConnectAsync(TimeSpan.FromSeconds(5));
 
         var resolver = new MapResolver();
@@ -167,7 +167,7 @@ public class IpcRoundtripTests : IAsyncDisposable
             NullLogger<VpnServiceIpcServer>.Instance);
         var serverTask = Task.Run(() => server.RunAsync(_serverCts.Token));
 
-        var client = new VpnServiceIpcClient(_pipeName);
+        var client = new VpnServiceIpcClient(_pipeName, Environment.ProcessPath);
         await client.ConnectAsync(TimeSpan.FromSeconds(5));
         var response = await client.SendAsync(IpcCommands.State, null, TimeSpan.FromSeconds(5));
         Assert.True(response.Ok);
@@ -190,7 +190,7 @@ public class IpcRoundtripTests : IAsyncDisposable
             NullLogger<VpnServiceIpcServer>.Instance);
         var serverTask = Task.Run(() => server.RunAsync(_serverCts.Token));
 
-        var client = new VpnServiceIpcClient(_pipeName);
+        var client = new VpnServiceIpcClient(_pipeName, Environment.ProcessPath);
         await client.ConnectAsync(TimeSpan.FromSeconds(5));
         var request = client.SendAsync(IpcCommands.Reconnect, null, TimeSpan.FromSeconds(10));
         await handler.Started.Task.WaitAsync(TimeSpan.FromSeconds(5));
@@ -220,7 +220,7 @@ public class IpcRoundtripTests : IAsyncDisposable
     [Fact]
     public async Task Client_reconnects_after_service_restart_and_sends_new_requests()
     {
-        await using var client = new VpnServiceIpcClient(_pipeName);
+        await using var client = new VpnServiceIpcClient(_pipeName, Environment.ProcessPath);
         using var firstCts = new CancellationTokenSource();
         var firstServer = new VpnServiceIpcServer(
             _pipeName,
@@ -267,7 +267,7 @@ public class IpcRoundtripTests : IAsyncDisposable
         using var cts = new CancellationTokenSource();
         var serverTask = Task.Run(() => server.RunAsync(cts.Token));
 
-        await using var client = new VpnServiceIpcClient(_pipeName);
+        await using var client = new VpnServiceIpcClient(_pipeName, Environment.ProcessPath);
         await client.ConnectAsync(TimeSpan.FromSeconds(5)); // pipe принимает соединение…
 
         // …но сервер рвёт его без ответа.
@@ -291,7 +291,7 @@ public class IpcRoundtripTests : IAsyncDisposable
         using var cts = new CancellationTokenSource();
         var serverTask = Task.Run(() => server.RunAsync(cts.Token));
 
-        await using var client = new VpnServiceIpcClient(_pipeName);
+        await using var client = new VpnServiceIpcClient(_pipeName, Environment.ProcessPath);
         await client.ConnectAsync(TimeSpan.FromSeconds(5));
 
         var response = await client.SendAsync(IpcCommands.Connect, null, TimeSpan.FromSeconds(5));

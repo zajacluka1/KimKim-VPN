@@ -1,7 +1,9 @@
 using System.Text.Json;
+using VpnClient.Core.Errors;
 using VpnClient.Core.Interfaces;
 using VpnClient.Core.Models;
 using VpnClient.Ipc;
+using VpnClient.Infrastructure.ConfigurationParsing;
 using VpnClient.Vpn.Connection;
 
 namespace VpnClient.Service;
@@ -13,17 +15,20 @@ public sealed class IpcVpnRequestHandler : IIpcRequestHandler, IIpcClientSession
     private readonly PushedConfigurationResolver _resolver;
     private readonly VpnReconnectCoordinator _reconnectCoordinator;
     private readonly CancellationToken _serviceLifetimeToken;
+    private readonly IServerAddressResolver _addressResolver;
 
     public IpcVpnRequestHandler(
         VpnConnectionManager manager,
         PushedConfigurationResolver resolver,
         VpnReconnectCoordinator reconnectCoordinator,
-        CancellationToken serviceLifetimeToken)
+        CancellationToken serviceLifetimeToken,
+        IServerAddressResolver? addressResolver = null)
     {
         _manager = manager;
         _resolver = resolver;
         _reconnectCoordinator = reconnectCoordinator;
         _serviceLifetimeToken = serviceLifetimeToken;
+        _addressResolver = addressResolver ?? new SystemServerAddressResolver();
     }
 
     public Task OnClientDisconnectedAsync()
@@ -38,7 +43,43 @@ public sealed class IpcVpnRequestHandler : IIpcRequestHandler, IIpcClientSession
             {
                 var request = payload?.Deserialize<ConnectRequestDto>()
                     ?? throw new ArgumentException("connect payload is missing");
-                _resolver.Put(request.Server.ConfigurationReference, request.Configuration);
+                try
+                {
+                    VpnServerConfigurationValidator.Validate(request.Server, request.Configuration);
+                }
+                catch (InvalidDataException ex)
+                {
+                    throw new VpnException(new VpnError(
+                        VpnErrorCode.InvalidConfiguration,
+                        "Server configuration is invalid",
+                        ex.Message,
+                        isRetryable: false,
+                        ex));
+                }
+
+                var operationToken = command == IpcCommands.Reconnect
+                    ? _serviceLifetimeToken
+                    : cancellationToken;
+
+                VpnServerConfiguration pinnedConfiguration;
+                try
+                {
+                    pinnedConfiguration = await ServerEndpointPinner.PinPublicAddressAsync(
+                        request.Configuration,
+                        _addressResolver,
+                        operationToken);
+                }
+                catch (InvalidDataException ex)
+                {
+                    throw new VpnException(new VpnError(
+                        VpnErrorCode.InvalidConfiguration,
+                        "Server configuration is invalid",
+                        ex.Message,
+                        isRetryable: false,
+                        ex));
+                }
+
+                _resolver.Put(request.Server.ConfigurationReference, pinnedConfiguration);
                 if (command == IpcCommands.Reconnect)
                 {
                     // A GUI pipe can disappear while recovery is running. Keep the
@@ -56,8 +97,17 @@ public sealed class IpcVpnRequestHandler : IIpcRequestHandler, IIpcClientSession
 
             case IpcCommands.Disconnect:
                 // A manual stop must finish even if the GUI pipe disappears while
-                // the command is executing. Service shutdown still cancels it.
-                await _manager.DisconnectAsync(_serviceLifetimeToken);
+                // the command is executing. It also clears cached connection credentials:
+                // service-owned recovery is no longer desired after explicit user intent.
+                try
+                {
+                    await _manager.DisconnectAsync(_serviceLifetimeToken);
+                }
+                finally
+                {
+                    _resolver.Clear();
+                }
+
                 return null;
 
             case IpcCommands.State:

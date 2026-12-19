@@ -40,6 +40,7 @@ public sealed class SingBoxEngineAdapter : IVpnEngineAdapter, ISingBoxEngineCont
     private readonly SemaphoreSlim _gate = new(1, 1);
     private readonly ConcurrentQueue<string> _recentOutput = new();
     private Process? _process;
+    private WindowsChildProcessJob? _engineJob;
 
     /// <summary>Движок завершился без команды Stop — сигнал для менеджера/монитора.</summary>
     public event EventHandler? UnexpectedExit;
@@ -82,6 +83,15 @@ public sealed class SingBoxEngineAdapter : IVpnEngineAdapter, ISingBoxEngineCont
                     isRetryable: false));
             }
 
+            // Process.Exited may be queued while a caller is reconnecting. Retire
+            // any already-exited process/job state before assigning a new job handle,
+            // so a delayed callback from the previous process cannot close the new job.
+            var staleProcess = _process;
+            _process = null;
+            _engineJob?.Dispose();
+            _engineJob = null;
+            staleProcess?.Dispose();
+
             Directory.CreateDirectory(_options.WorkingDirectory);
             var configPath = Path.Combine(_options.WorkingDirectory, _options.ConfigFileName);
             _generator.WriteFile(configuration, settings, configPath);
@@ -123,6 +133,13 @@ public sealed class SingBoxEngineAdapter : IVpnEngineAdapter, ISingBoxEngineCont
             {
                 if (ReferenceEquals(process, _process))
                 {
+                    // The engine exited without an explicit Stop. Release the job
+                    // immediately so any surviving descendants are terminated, and
+                    // remove the credential-bearing config before recovery starts.
+                    _process = null;
+                    _engineJob?.Dispose();
+                    _engineJob = null;
+                    DeleteConfigQuietly(configPath);
                     UnexpectedExit?.Invoke(this, EventArgs.Empty);
                 }
             };
@@ -137,6 +154,25 @@ public sealed class SingBoxEngineAdapter : IVpnEngineAdapter, ISingBoxEngineCont
                     isRetryable: false));
             }
 
+            try
+            {
+                // The OS owns this lifetime boundary. If this service crashes or is
+                // forcibly terminated, Windows closes the job handle and terminates
+                // sing-box (and any descendants) instead of leaving a privileged VPN
+                // engine running without its controlling service.
+                _engineJob = WindowsChildProcessJob.AssignToNewKillOnCloseJob(process);
+            }
+            catch (Exception ex) when (ex is Win32Exception or InvalidOperationException or PlatformNotSupportedException)
+            {
+                await KillProcessAsync(process);
+                DeleteConfigQuietly(configPath);
+                throw new VpnException(new VpnError(
+                    VpnErrorCode.EngineUnavailable,
+                    "VPN engine is unavailable",
+                    "Failed to attach the VPN engine to its service-owned process lifetime job.",
+                    isRetryable: false), ex);
+            }
+
             process.BeginOutputReadLine();
             process.BeginErrorReadLine();
             _process = process;
@@ -147,14 +183,25 @@ public sealed class SingBoxEngineAdapter : IVpnEngineAdapter, ISingBoxEngineCont
             }
             catch (OperationCanceledException)
             {
+                if (ReferenceEquals(_process, process))
+                {
+                    _process = null;
+                }
+
                 await KillProcessAsync(process);
                 throw;
             }
 
             if (process.HasExited)
             {
-                _process = null;
+                if (ReferenceEquals(_process, process))
+                {
+                    _process = null;
+                }
+
                 process.Dispose();
+                _engineJob?.Dispose();
+                _engineJob = null;
                 DeleteConfigQuietly(configPath);
                 throw new VpnException(new VpnError(
                     VpnErrorCode.TunnelInitializationFailed,
@@ -175,13 +222,17 @@ public sealed class SingBoxEngineAdapter : IVpnEngineAdapter, ISingBoxEngineCont
         try
         {
             var process = _process;
-            if (process is null)
+            _process = null;
+            if (process is not null)
             {
-                return;
+                await KillProcessAsync(process);
+            }
+            else
+            {
+                _engineJob?.Dispose();
+                _engineJob = null;
             }
 
-            _process = null;
-            await KillProcessAsync(process);
             DeleteConfigQuietly(Path.Combine(_options.WorkingDirectory, _options.ConfigFileName));
         }
         finally
@@ -214,7 +265,8 @@ public sealed class SingBoxEngineAdapter : IVpnEngineAdapter, ISingBoxEngineCont
             if (!process.HasExited)
             {
                 process.Kill(entireProcessTree: true);
-                await process.WaitForExitAsync(new CancellationTokenSource(_options.StopTimeout).Token);
+                using var stopTimeoutCts = new CancellationTokenSource(_options.StopTimeout);
+                await process.WaitForExitAsync(stopTimeoutCts.Token);
             }
         }
         catch (Exception ex) when (ex is Win32Exception or InvalidOperationException or OperationCanceledException)
@@ -234,6 +286,8 @@ public sealed class SingBoxEngineAdapter : IVpnEngineAdapter, ISingBoxEngineCont
         finally
         {
             process.Dispose();
+            _engineJob?.Dispose();
+            _engineJob = null;
         }
     }
 
@@ -272,22 +326,78 @@ public sealed class SingBoxEngineAdapter : IVpnEngineAdapter, ISingBoxEngineCont
                 isRetryable: false));
         }
 
-        var output = await process.StandardOutput.ReadToEndAsync(timeoutCts.Token)
-            + await process.StandardError.ReadToEndAsync(timeoutCts.Token);
+        WindowsChildProcessJob checkJob;
+        try
+        {
+            checkJob = WindowsChildProcessJob.AssignToNewKillOnCloseJob(process);
+        }
+        catch
+        {
+            try
+            {
+                if (!process.HasExited)
+                {
+                    process.Kill(entireProcessTree: true);
+                    await process.WaitForExitAsync(CancellationToken.None);
+                }
+            }
+            catch (Exception ex) when (ex is Win32Exception or InvalidOperationException or NotSupportedException)
+            {
+                // Preserve the original job-assignment failure.
+            }
+
+            throw;
+        }
+
+        using var checkJobLifetime = checkJob;
+
+        // Drain both redirected streams concurrently; reading one to completion before
+        // the other can deadlock if the child fills the second pipe buffer.
+        var stdoutTask = process.StandardOutput.ReadToEndAsync(timeoutCts.Token);
+        var stderrTask = process.StandardError.ReadToEndAsync(timeoutCts.Token);
         try
         {
             await process.WaitForExitAsync(timeoutCts.Token);
+            var output = string.Concat(await Task.WhenAll(stdoutTask, stderrTask));
+            return (process.ExitCode, output);
         }
-        catch (OperationCanceledException) when (!cancellationToken.IsCancellationRequested)
+        catch (OperationCanceledException)
         {
+            // A timeout or service shutdown must not leave a validation process running
+            // under the service account after its caller has already returned.
+            try
+            {
+                if (!process.HasExited)
+                {
+                    process.Kill(entireProcessTree: true);
+                    await process.WaitForExitAsync(CancellationToken.None);
+                }
+            }
+            catch (Exception ex) when (ex is Win32Exception or InvalidOperationException or NotSupportedException)
+            {
+                // The process may have exited between the status check and Kill.
+            }
+
+            try
+            {
+                await Task.WhenAll(stdoutTask, stderrTask);
+            }
+            catch (OperationCanceledException)
+            {
+                // Both redirected streams are closed when the child process exits.
+            }
+
+            if (cancellationToken.IsCancellationRequested)
+            {
+                throw;
+            }
+
             throw new VpnException(new VpnError(
                 VpnErrorCode.EngineUnavailable,
                 "VPN engine is unavailable",
                 "sing-box check timed out",
                 isRetryable: true));
         }
-
-        return (process.ExitCode, output);
     }
 
     private void PushOutput(string? line)
@@ -326,6 +436,7 @@ public sealed class SingBoxEngineAdapter : IVpnEngineAdapter, ISingBoxEngineCont
     public void Dispose()
     {
         var process = _process;
+        _process = null;
         if (process is not null && !process.HasExited)
         {
             try
@@ -338,6 +449,8 @@ public sealed class SingBoxEngineAdapter : IVpnEngineAdapter, ISingBoxEngineCont
         }
 
         process?.Dispose();
+        _engineJob?.Dispose();
+        _engineJob = null;
         DeleteConfigQuietly(Path.Combine(_options.WorkingDirectory, _options.ConfigFileName));
         _gate.Dispose();
     }

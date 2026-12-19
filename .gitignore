@@ -1,0 +1,13 @@
+# .NET build outputs (keep source-controlled native Wintun runtime binaries below)
+**/bin/
+**/obj/
+!spike/wintun/wintun/bin/
+!spike/wintun/wintun/bin/**
+
+# Test and packaging outputs
+**/TestResults/
+build/publish/
+build/msix-layout/
+build/store/
+build/*.msix
+build/*.cer

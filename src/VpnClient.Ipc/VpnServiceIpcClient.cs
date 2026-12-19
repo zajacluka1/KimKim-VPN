@@ -10,6 +10,7 @@ namespace VpnClient.Ipc;
 public sealed class VpnServiceIpcClient : IAsyncDisposable
 {
     private readonly string _pipeName;
+    private readonly IpcServerPeerValidator _serverPeerValidator;
     private readonly ConcurrentDictionary<string, TaskCompletionSource<IpcEnvelope>> _pending = new(StringComparer.Ordinal);
     private readonly SemaphoreSlim _connectGate = new(1, 1);
     private readonly SemaphoreSlim _writeGate = new(1, 1);
@@ -19,7 +20,11 @@ public sealed class VpnServiceIpcClient : IAsyncDisposable
     private int _connectionGeneration;
     private int _disposed;
 
-    public VpnServiceIpcClient(string pipeName) => _pipeName = pipeName;
+    public VpnServiceIpcClient(string pipeName, string? expectedServerImagePath = null)
+    {
+        _pipeName = pipeName;
+        _serverPeerValidator = IpcServerPeerValidator.ForCurrentClientProcess(expectedServerImagePath);
+    }
 
     public bool IsConnected => Volatile.Read(ref _disposed) == 0 && _pipe?.IsConnected == true;
 
@@ -62,6 +67,10 @@ public sealed class VpnServiceIpcClient : IAsyncDisposable
             try
             {
                 await pipe.ConnectAsync(timeoutCts.Token).ConfigureAwait(false);
+                if (!_serverPeerValidator.IsAllowed(pipe))
+                {
+                    throw new UnauthorizedAccessException("The named-pipe endpoint is not the expected KimKim VPN service process.");
+                }
             }
             catch (OperationCanceledException) when (!cancellationToken.IsCancellationRequested)
             {

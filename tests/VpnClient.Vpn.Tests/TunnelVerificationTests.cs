@@ -19,6 +19,24 @@ public class TunnelVerificationTests
     }
 
     [Fact]
+    public async Task Verifier_does_not_log_public_ip_addresses()
+    {
+        const string directIp = "203.0.113.10";
+        const string exitIp = "198.51.100.20";
+        var prober = new FakeTunnelProber { InternetOk = true, ExitIp = exitIp };
+        var logMessages = new List<string>();
+        var verifier = TunnelVerification.CreateVerifier(prober, directIp, logMessages.Add);
+
+        Assert.True(await verifier(CancellationToken.None));
+
+        var log = string.Join(Environment.NewLine, logMessages);
+        Assert.DoesNotContain(directIp, log, StringComparison.Ordinal);
+        Assert.DoesNotContain(exitIp, log, StringComparison.Ordinal);
+        Assert.Contains("exitIpChanged=True", log, StringComparison.Ordinal);
+        Assert.Contains("via=", log, StringComparison.Ordinal);
+    }
+
+    [Fact]
     public async Task Verifier_skips_ip_comparison_when_direct_ip_unknown()
     {
         var prober = new FakeTunnelProber { InternetOk = true, ExitIp = "1.2.3.4" };

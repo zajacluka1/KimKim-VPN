@@ -209,8 +209,33 @@ public sealed class VpnConnectionManager : IVpnConnectionManager, IUserIntentAwa
         var engineRunning = await _adapter.IsRunningAsync(cancellationToken);
         if (!engineRunning && _state.Current is VpnConnectionState.Disconnected or VpnConnectionState.Error)
         {
+            var hasResidualState = _state.Current == VpnConnectionState.Error
+                || CurrentServer is not null
+                || ActiveSettings is not null
+                || _monitor.Last is not null;
+
+            if (!hasResidualState)
+            {
+                return; // already fully disconnected; preserve idempotence
+            }
+
+            // The process may already have exited unexpectedly. Still stop the monitor,
+            // close any residual job handle, remove the runtime config and clear settings.
+            try
+            {
+                await _monitor.StopAsync(CancellationToken.None);
+                await _adapter.StopAsync(CancellationToken.None);
+            }
+            catch (Exception ex) when (ex is not OperationCanceledException)
+            {
+                // Cleanup is best-effort here; the adapter owns crash containment and
+                // the service startup path removes any stale config before accepting IPC.
+            }
+
             CurrentServer = null;
-            return; // идемпотентность (ТЗ §9.3)
+            ActiveSettings = null;
+            _state.Force(VpnConnectionState.Disconnected);
+            return;
         }
 
         _state.TryTransition(VpnConnectionState.Disconnecting);

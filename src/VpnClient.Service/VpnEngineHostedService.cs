@@ -36,6 +36,7 @@ public sealed class VpnEngineHostedService : BackgroundService
         VpnClient.Infrastructure.Storage.WindowsDirectorySecurity.RestrictToSystemAndAdministrators(dataDirectory);
         var runtimeDirectory = Path.Combine(dataDirectory, "runtime");
         VpnClient.Infrastructure.Storage.WindowsDirectorySecurity.RestrictToSystemAndAdministrators(runtimeDirectory);
+        RemoveStaleEngineConfiguration(runtimeDirectory);
 
         var generator = new SingBoxConfigGenerator();
         var resolver = new PushedConfigurationResolver();
@@ -51,8 +52,10 @@ public sealed class VpnEngineHostedService : BackgroundService
         var adapter = new SingBoxEngineAdapter(
             new SingBoxEngineOptions
             {
-                ExecutablePath = Environment.GetEnvironmentVariable("KIMKIM_ENGINE_BIN")
-                    ?? Path.Combine(engineDirectory, "sing-box.exe"),
+                // The packaged service always launches the engine shipped in its own
+                // read-only MSIX package. Environment overrides are reserved for the
+                // unprivileged GUI development path and are not honored under SYSTEM.
+                ExecutablePath = Path.Combine(engineDirectory, "sing-box.exe"),
                 WorkingDirectory = runtimeDirectory,
             },
             generator,
@@ -100,12 +103,13 @@ public sealed class VpnEngineHostedService : BackgroundService
 
         var handler = new IpcVpnRequestHandler(manager, resolver, reconnectCoordinator, stoppingToken);
 
-        // ACL pipe пускает всех Authenticated Users: команды под SYSTEM принимает только наш GUI —
-        // образ процесса клиента обязан лежать в каталоге пакета.
+        // The pipe ACL is limited to SYSTEM and interactive users. In packaged mode,
+        // the peer validator additionally requires the exact GUI executable and the
+        // expected MSIX package family identity; development override disables PFN check.
         var peerValidator = ProcessImagePeerValidator.ForServiceDirectory(
             engineDirectory,
             Environment.GetEnvironmentVariable(ProcessImagePeerValidator.AllowedDirectoryVariable));
-        _logger.LogInformation("IPC clients are accepted only from processes in: {Directory}", peerValidator.AllowedRoot);
+        _logger.LogInformation("IPC clients are accepted only from processes in: {Directory}", peerValidator.AllowedImagePath);
         await using var server = new VpnServiceIpcServer(
             "kimkim-vpn-service",
             handler,
@@ -131,9 +135,36 @@ public sealed class VpnEngineHostedService : BackgroundService
         {
             _logger.LogInformation("KimKim VPN service stopping");
             await manager.DisconnectAsync(CancellationToken.None);
+            resolver.Clear();
             reconnectCoordinator.Dispose();
             adapter.Dispose();
             monitor.Dispose();
+        }
+    }
+
+    /// <summary>
+    /// A service crash can leave the last generated configuration on disk. Remove
+    /// both the active file and its atomic-write temporary file before accepting IPC.
+    /// The runtime directory ACL is already restricted to SYSTEM and administrators.
+    /// </summary>
+    private void RemoveStaleEngineConfiguration(string runtimeDirectory)
+    {
+        foreach (var fileName in new[] { "config.json", "config.json.tmp" })
+        {
+            var path = Path.Combine(runtimeDirectory, fileName);
+            try
+            {
+                if (File.Exists(path))
+                {
+                    File.Delete(path);
+                    _logger.LogInformation("Removed stale VPN runtime file: {FileName}", fileName);
+                }
+            }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+            {
+                _logger.LogCritical(ex, "Unable to remove stale VPN runtime file {FileName}; refusing to start service", fileName);
+                throw new InvalidOperationException("The VPN service cannot start while stale runtime credentials remain on disk.", ex);
+            }
         }
     }
 }

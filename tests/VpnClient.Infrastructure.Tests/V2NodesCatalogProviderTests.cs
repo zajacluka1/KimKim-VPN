@@ -75,6 +75,15 @@ public class V2NodesCatalogProviderTests : IDisposable
     }
 
     [Fact]
+    public async Task Rejects_an_oversized_subscription_response()
+    {
+        var oversizedBody = new string('A', 8 * 1024 * 1024 + 1);
+        var provider = CreateProvider(_ => FakeHttpHandler.Text(oversizedBody));
+
+        await Assert.ThrowsAsync<VpnException>(() => provider.GetServersAsync("nl"));
+    }
+
+    [Fact]
     public async Task Stale_cache_served_when_source_goes_down()
     {
         var calls = 0;
