@@ -41,9 +41,15 @@ $expectedEnginePath = Join-Path $extractPath "sing-box-$version-windows-amd64/si
 if ([IO.Path]::GetFullPath($engine[0].FullName) -ne [IO.Path]::GetFullPath($expectedEnginePath)) {
   throw "Unexpected executable path in official release archive: $($engine[0].FullName)"
 }
-$cronetPath = "spike/singbox/libcronet.dll"
-if (-not (Test-Path -LiteralPath $cronetPath -PathType Leaf)) { throw "The separately bundled libcronet.dll is missing." }
-Copy-Item -LiteralPath $cronetPath -Destination $engine[0].Directory.FullName -Force
+$cronet = @(Get-ChildItem -LiteralPath $extractPath -Filter "libcronet.dll" -File -Recurse)
+if ($cronet.Count -ne 1) { throw "Expected exactly one official libcronet.dll in the sing-box release archive; found $($cronet.Count)." }
+$expectedCronetPath = Join-Path $extractPath "sing-box-$version-windows-amd64/libcronet.dll"
+if ([IO.Path]::GetFullPath($cronet[0].FullName) -ne [IO.Path]::GetFullPath($expectedCronetPath)) {
+  throw "Unexpected libcronet.dll path in official release archive: $($cronet[0].FullName)"
+}
+$cronetHash = (Get-FileHash -LiteralPath $cronet[0].FullName -Algorithm SHA256).Hash.ToLowerInvariant()
+Copy-Item -LiteralPath $cronet[0].FullName -Destination $engine[0].Directory.FullName -Force
+Copy-Item -LiteralPath $cronet[0].FullName -Destination "spike/singbox/libcronet.dll" -Force
 $engineOutput = (& $engine[0].FullName version 2>&1 | Out-String).Trim()
 if ($LASTEXITCODE -ne 0 -or $engineOutput -notmatch "(?m)^sing-box version $([regex]::Escape($version))\b") {
   throw "Downloaded engine reports an unexpected version: $engineOutput"
@@ -62,7 +68,8 @@ $pinBlock = $singBoxPin.Groups["block"].Value
 $oldVersion = [regex]::Match($pinBlock, 'ExpectedVersion = "([0-9]+\.[0-9]+\.[0-9]+)"').Groups[1].Value
 $oldArchiveHash = [regex]::Match($pinBlock, 'ArchiveSha256 = "([A-Fa-f0-9]{64})"').Groups[1].Value
 $oldEngineHash = [regex]::Match($securityWorkflow, 'Name = "sing-box"; Path = "spike/singbox/sing-box.exe"; ExpectedSha256 = "([A-Fa-f0-9]{64})"').Groups[1].Value
-if (-not $oldVersion -or -not $oldArchiveHash -or -not $oldEngineHash) { throw "The current sing-box provenance pin is incomplete." }
+$oldCronetHash = [regex]::Match($securityWorkflow, 'Name = "libcronet"; Path = "spike/singbox/libcronet.dll"; ExpectedSha256 = "([A-Fa-f0-9]{64})"').Groups[1].Value
+if (-not $oldVersion -or -not $oldArchiveHash -or -not $oldEngineHash -or -not $oldCronetHash) { throw "The current sing-box/libcronet provenance pin is incomplete." }
 if ($oldVersion -eq $version) { Write-Host "sing-box $version is already pinned; no update is needed."; exit 0 }
 
 $oldArchive = "spike/sing-box-$oldVersion-windows-amd64.zip"
@@ -82,12 +89,13 @@ $securityDoc = Get-Content -LiteralPath $securityDocPath -Raw
 $securityDoc = $securityDoc.Replace($oldVersion, $version)
 $securityDoc = $securityDoc.Replace($oldArchiveHash, $archiveHash.ToUpperInvariant())
 $securityDoc = $securityDoc.Replace($oldEngineHash, $engineHash.ToUpperInvariant())
+$securityDoc = $securityDoc.Replace($oldCronetHash, $cronetHash.ToUpperInvariant())
 $maintenancePattern = '(?s)### Engine maintenance note\r?\n.*?(?=\r?\n## Outstanding items)'
 $maintenanceText = "### Engine maintenance note" + [Environment]::NewLine + [Environment]::NewLine +
   "The bundled engine is pinned to stable $version. The updater verifies the official release asset digest, the downloaded archive, the executable runtime version and the extracted binary hash before proposing a change. The Windows security workflow runs the real sing-box integration tests against the bundled engine. Rerun the configuration, TUN and Windows VM regression suite before adopting a newer stable release." + [Environment]::NewLine
 if ($securityDoc -notmatch $maintenancePattern) { throw "Could not find the engine maintenance note." }
 $securityDoc = [regex]::Replace($securityDoc, $maintenancePattern, [System.Text.RegularExpressions.MatchEvaluator]{ param($m) $maintenanceText }, 1)
-if ($securityDoc.Contains($oldVersion) -or $securityDoc.Contains($oldEngineHash) -or $securityDoc.Contains($oldArchiveHash)) {
+if ($securityDoc.Contains($oldVersion) -or $securityDoc.Contains($oldEngineHash) -or $securityDoc.Contains($oldArchiveHash) -or $securityDoc.Contains($oldCronetHash)) {
   throw "Not all old sing-box references were replaced in security-hardening.md."
 }
 Set-Content -LiteralPath $securityDocPath -Value $securityDoc -NoNewline -Encoding utf8
@@ -122,12 +130,13 @@ $metadata = [ordered]@{
   runtimeVersion = $engineOutput
   authenticodeStatus = $signature.Status.ToString()
   libcronetPath = "spike/singbox/libcronet.dll"
-  libcronetSha256 = (Get-FileHash -LiteralPath "spike/singbox/libcronet.dll" -Algorithm SHA256).Hash.ToLowerInvariant()
+  libcronetArchiveRelativePath = "sing-box-$version-windows-amd64/libcronet.dll"
+  libcronetSha256 = $cronetHash
   verifiedUtc = [DateTime]::UtcNow.ToString("o")
 }
 $metadata | ConvertTo-Json -Depth 5 | Set-Content -LiteralPath $metadataPath -Encoding utf8
 
-git add -- "spike/singbox/sing-box.exe" $newArchive $securityDocPath $noticesPath $metadataPath
+git add -- "spike/singbox/sing-box.exe" "spike/singbox/libcronet.dll" $newArchive $securityDocPath $noticesPath $metadataPath
 git status --short
 git commit -m "Update bundled sing-box to $version"
 if ($LASTEXITCODE -ne 0) { throw "Could not create update commit." }
