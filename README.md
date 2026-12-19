@@ -148,7 +148,7 @@ Pull requests run the Windows build and test suites. The dedicated
 Actions, audits direct and transitive NuGet packages, and checks the pinned
 sing-box binary hash while recording sing-box/Wintun provenance. Dependabot
 checks NuGet and GitHub Actions updates weekly. Dependency Review is currently
-unavailable because GitHub Dependency Graph is disabled for this repository.
+unavailable because GitHub Dependency Graph is disabled for this repository. The **Update sing-box stable engine** workflow verifies an official stable release archive and executable, then prepares a review branch; it never merges engine updates automatically.
 
 See [docs/security-hardening.md](docs/security-hardening.md) for implemented
 controls and the separate Windows VM evidence still required for service
