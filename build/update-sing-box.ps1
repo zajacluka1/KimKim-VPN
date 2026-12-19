@@ -105,19 +105,16 @@ Set-Content -LiteralPath $securityWorkflowPath -Value $securityWorkflow -NoNewli
 
 $securityDocPath = "docs/security-hardening.md"
 $securityDoc = Get-Content -LiteralPath $securityDocPath -Raw
-$securityDoc = $securityDoc.Replace("sing-box $oldVersion", "sing-box $version")
-$oldArchiveDoc = "$oldVersion Windows x64 release archive SHA-256 " + [char]96 + $oldArchiveHash + [char]96
-$newArchiveDoc = "$version Windows x64 release archive SHA-256 " + [char]96 + $archiveHash.ToUpperInvariant() + [char]96
-$securityDoc = $securityDoc.Replace($oldArchiveDoc, $newArchiveDoc)
-$oldEngineDoc = [char]96 + $oldEngineHash + [char]96
-$newEngineDoc = [char]96 + $engineHash.ToUpperInvariant() + [char]96
-$securityDoc = $securityDoc.Replace($oldEngineDoc, $newEngineDoc)
+# Update all version and digest references, including the narrative provenance history.
+$securityDoc = $securityDoc.Replace($oldVersion, $version)
+$securityDoc = $securityDoc.Replace($oldArchiveHash, $archiveHash.ToUpperInvariant())
+$securityDoc = $securityDoc.Replace($oldEngineHash, $engineHash.ToUpperInvariant())
 $maintenancePattern = '(?s)### Engine maintenance note\r?\n.*?(?=\r?\n## Outstanding items)'
 $maintenanceText = "### Engine maintenance note" + [Environment]::NewLine + [Environment]::NewLine +
   "The bundled engine is pinned to stable $version. The updater verifies the official release asset digest, the downloaded archive, the executable runtime version and the extracted binary hash before proposing a change. The Windows security workflow runs the real sing-box integration tests against the bundled engine. Rerun the configuration, TUN and Windows VM regression suite before adopting a newer stable release." + [Environment]::NewLine
 if ($securityDoc -notmatch $maintenancePattern) { throw "Could not find the engine maintenance note." }
 $securityDoc = [regex]::Replace($securityDoc, $maintenancePattern, [System.Text.RegularExpressions.MatchEvaluator]{ param($m) $maintenanceText }, 1)
-if ($securityDoc.Contains("sing-box $oldVersion") -or $securityDoc.Contains("$oldVersion Windows x64 release archive") -or $securityDoc.Contains($oldEngineHash) -or $securityDoc.Contains($oldArchiveHash)) {
+if ($securityDoc.Contains($oldVersion) -or $securityDoc.Contains($oldEngineHash) -or $securityDoc.Contains($oldArchiveHash)) {
   throw "Not all old sing-box references were replaced in security-hardening.md."
 }
 Set-Content -LiteralPath $securityDocPath -Value $securityDoc -NoNewline -Encoding utf8
