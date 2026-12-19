@@ -5,6 +5,7 @@ on:
     branches: [main]
     paths:
       - ".github/workflows/update-sing-box-stable.yml"
+      - "build/update-sing-box.ps1"
   workflow_dispatch:
     inputs:
       version:
