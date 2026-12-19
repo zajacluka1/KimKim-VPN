@@ -133,7 +133,7 @@ Partner Center. Пакет не подписывается (Store подписы
 
 ### Windows VM integration validation
 
-Workflow **Windows VM MSIX validation** builds a fresh signed development MSIX on a clean GitHub-hosted GitHub-hosted Windows runner VM, verifies its signature with SignTool, trusts the temporary development certificate, and attempts a real AppX deployment. If installation succeeds, it verifies package identity, the packaged `KimKimVpnService` registration and LocalSystem account, exercises service start/stop, and removes the package. The temporary certificate is removed afterwards.
+Workflow **Windows VM MSIX validation** builds a fresh signed development MSIX on a clean GitHub-hosted Windows runner, verifies its signature with SignTool, trusts the temporary development certificate, and attempts a real AppX deployment. If installation succeeds, it verifies package identity, the packaged `KimKimVpnService` registration and LocalSystem account, exercises service start/stop, and removes the package. The temporary certificate is removed afterwards.
 
 Every run uploads a diagnostic artifact (including the structured JSON report, transcript, AppX deployment events, service state, driver inventory, network adapters, IPv4/IPv6 routes, DNS servers, and package/certificate files), including when validation fails. A failed deployment is intentionally a failed check; its AppX deployment activity and event log should be inspected rather than treating a successful build as proof of installability.
 
