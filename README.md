@@ -122,6 +122,17 @@ Partner Center. Пакет не подписывается (Store подписы
 
 Нестандартный код выхода (≠0) при ошибке любого обязательного этапа.
 
+## GitHub Actions — сборка MSIX
+
+В разделе **Actions** доступны два workflow:
+
+- **Build signed VM package** — создаёт тестовый `KimKimVPN-dev.msix`, соответствующий ему сертификат `.cer`, инструкцию установки и SHA-256. Импортируйте сертификат из того же артефакта в Trusted People на тестовой VM.
+- **Build Microsoft Store MSIX** — создаёт неподписанный x64-пакет, SHA-256 и заметки для Partner Center. Пакет загружается без подписи; Microsoft Store подписывает его при публикации.
+
+Оба workflow запускаются вручную или автоматически при изменениях исходников, скрипта публикации, движка и MSIX-манифестов в PR в `main` и при push в `main`. Они используют .NET 10 и актуальный `build/publish.ps1`; тесты выполняет отдельный CI workflow.
+
+Для следующей отправки в Store увеличьте `Version` в `spike/msix/Package.appxmanifest.store.xml` и проверьте, что `DisplayName` зарезервировано в Partner Center.
+
 ## Security checks
 
 Pull requests run the Windows build and test suites. The dedicated
