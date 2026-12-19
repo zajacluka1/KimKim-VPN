@@ -103,6 +103,7 @@ if ($Msix) {
         Sort-Object { try { [version]$_.Directory.Parent.Name } catch { [version]"0.0" } } -Descending |
         Select-Object -First 1
     if (-not $makeappx) { Fail "makeappx.exe not found (Windows SDK required)" }
+    Write-Host "Windows SDK MakeAppx: $($makeappx.FullName)"
 
     $msixLayout = "build/msix-layout"
     if (Test-Path $msixLayout) { Remove-Item $msixLayout -Recurse -Force }
@@ -210,6 +211,7 @@ if ($Msix) {
             Sort-Object { try { [version]$_.Directory.Parent.Name } catch { [version]"0.0" } } -Descending |
             Select-Object -First 1
         if (-not $signtool) { Fail "signtool.exe not found (Windows SDK required)" }
+        Write-Host "Windows SDK SignTool: $($signtool.FullName)"
 
         # Переиспользуем существующий дев-сертификат, чтобы прошлые установки не отваливались.
         $cert = Get-ChildItem Cert:\CurrentUser\My -CodeSigningCert -ErrorAction SilentlyContinue |
