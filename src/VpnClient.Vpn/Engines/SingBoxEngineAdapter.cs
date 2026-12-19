@@ -83,6 +83,15 @@ public sealed class SingBoxEngineAdapter : IVpnEngineAdapter, ISingBoxEngineCont
                     isRetryable: false));
             }
 
+            // Process.Exited may be queued while a caller is reconnecting. Retire
+            // any already-exited process/job state before assigning a new job handle,
+            // so a delayed callback from the previous process cannot close the new job.
+            var staleProcess = _process;
+            _process = null;
+            _engineJob?.Dispose();
+            _engineJob = null;
+            staleProcess?.Dispose();
+
             Directory.CreateDirectory(_options.WorkingDirectory);
             var configPath = Path.Combine(_options.WorkingDirectory, _options.ConfigFileName);
             _generator.WriteFile(configuration, settings, configPath);
@@ -256,7 +265,8 @@ public sealed class SingBoxEngineAdapter : IVpnEngineAdapter, ISingBoxEngineCont
             if (!process.HasExited)
             {
                 process.Kill(entireProcessTree: true);
-                await process.WaitForExitAsync(new CancellationTokenSource(_options.StopTimeout).Token);
+                using var stopTimeoutCts = new CancellationTokenSource(_options.StopTimeout);
+                await process.WaitForExitAsync(stopTimeoutCts.Token);
             }
         }
         catch (Exception ex) when (ex is Win32Exception or InvalidOperationException or OperationCanceledException)
