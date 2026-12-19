@@ -22,7 +22,7 @@ This document records the controls implemented in the `security/store-hardening`
 - The pipe ACL is narrower than `Authenticated Users`: SYSTEM and interactive users are granted access, then the process/package checks are applied.
 - Only known IPC commands are accepted. Request IDs and command tokens are length/control-character checked; active duplicate request IDs are rejected.
 - At most four IPC requests are executed concurrently in one session.
-- IPC frames are limited to 256 KiB; malformed JSON, null envelopes, and over-sized frames are rejected.
+- IPC frames are limited to 256 KiB; malformed JSON, null envelopes, unknown commands, duplicate active request IDs, and over-sized frames reject only that client session. The service recreates the pipe and remains running for the next legitimate client.
 
 ### Privileged connection request validation
 - Before a pushed configuration is retained or passed to the VPN connection manager, the service validates the protocol, transport, security enum values, required credential fields, field lengths, control characters, ports, country, and server metadata.
@@ -38,9 +38,10 @@ This document records the controls implemented in the `security/store-hardening`
 ### Child-process lifecycle
 - The sing-box validation subprocess drains stdout and stderr concurrently.
 - On timeout or cancellation the validation process tree is terminated and awaited before returning.
+- Tunnel verification logs only whether direct/exit IP values were available and whether they differed; it never writes the user's public IP address values to the service log.
 
 ### User privacy disclosure
-- The About page has English and Spanish disclosure that catalog servers are run by independent third parties, identifies connection metadata that operators may see, and states that KimKim does not operate or audit those servers or guarantee their retention/privacy practices.
+- The Home page shows a concise English/Spanish third-party server warning before Connect/Quick Connect. Settings → About contains the longer disclosure about independent server operators, connection metadata they may observe, and independent connectivity/public-IP checks. It states that KimKim does not operate or audit those servers or guarantee their retention/privacy practices.
 
 ### External network requests and user privacy
 
@@ -53,10 +54,16 @@ The current source code initiates the following outbound requests:
 
 These services are operated independently from KimKim. They can observe the source IP of each request and its timing; the connectivity probes additionally reveal that the client is checking reachability. Some probes are plain HTTP by design (connectivity-only endpoints); they do not carry VPN credentials, but their request metadata is observable. The in-app warning communicates these categories without exposing internal provider names in the UI. Re-check this list whenever the probing or catalog code changes.
 
+
+
+### Repository hygiene
+
+Generated .NET `bin/` and `obj/` directories were removed from the PR branch (including old .NET 8 binaries, PDBs, and NuGet-generated metadata). The root `.gitignore` now excludes generated build/test/package outputs while explicitly preserving the source-controlled Wintun runtime binaries under `spike/wintun/wintun/bin/`. This reduces stale build material in code review and makes CI build from clean source only.
+
 ## GitHub Actions controls
 
 The `.github/workflows/security-hardening.yml` workflow adds:
-- Windows .NET 10 Release build and all four existing test suites;
+- Windows .NET 10 Release build and all four existing test suites, including regressions for DNS pinning/SNI fallback, malformed IPC session recovery, and redaction of public IP values from logs;
 - download and verify the official sing-box 1.14.4 Windows x64 release archive by its pinned upstream SHA-256, extract and compare the bundled executable byte-for-byte, and perform the same archive-to-bundle check for Wintun 0.14.1; the workflow also verifies Wintun's Authenticode signature and WireGuard LLC signer, then uploads a provenance report artifact;
 - NuGet vulnerability audit including transitive dependencies;
 - CodeQL analysis for C# and GitHub Actions.
