@@ -96,7 +96,17 @@ jobs:
             throw "Expected the upstream sing-box executable to be unsigned; got $($signature.Status)."
           }
 
-          $oldVersion = "1.14.4"
+          $securityWorkflowPath = ".github/workflows/security-hardening.yml"
+          $securityWorkflow = Get-Content -LiteralPath $securityWorkflowPath -Raw
+          $singBoxPin = [regex]::Match($securityWorkflow, '(?s)"sing-box"\s*=\s*@\{(?<block>.*?)\n\s*\}')
+          if (-not $singBoxPin.Success) { throw "Could not locate the current sing-box provenance pin." }
+          $pinBlock = $singBoxPin.Groups["block"].Value
+          $oldVersion = [regex]::Match($pinBlock, 'ExpectedVersion = "([0-9]+\.[0-9]+\.[0-9]+)"').Groups[1].Value
+          $oldArchiveHash = [regex]::Match($pinBlock, 'ArchiveSha256 = "([A-Fa-f0-9]{64})"').Groups[1].Value
+          $oldEngineHash = [regex]::Match($securityWorkflow, 'Name = "sing-box"; Path = "spike/singbox/sing-box.exe"; ExpectedSha256 = "([A-Fa-f0-9]{64})"').Groups[1].Value
+          if (-not $oldVersion -or -not $oldArchiveHash -or -not $oldEngineHash) { throw "The current sing-box provenance pin is incomplete." }
+          if ($oldVersion -eq $version) { throw "sing-box $version is already the pinned version." }
+
           $oldArchive = "spike/sing-box-$oldVersion-windows-amd64.zip"
           if (-not (Test-Path -LiteralPath $oldArchive -PathType Leaf)) {
             throw "Expected current pinned archive is missing: $oldArchive"
@@ -108,25 +118,29 @@ jobs:
           git rm -- $oldArchive
           if ($LASTEXITCODE -ne 0) { throw "Could not remove the superseded sing-box archive." }
 
-          $securityWorkflowPath = ".github/workflows/security-hardening.yml"
-          $securityWorkflow = Get-Content -LiteralPath $securityWorkflowPath -Raw
           $securityWorkflow = $securityWorkflow.Replace(
             "https://github.com/SagerNet/sing-box/releases/download/v$oldVersion/sing-box-$oldVersion-windows-amd64.zip",
             "https://github.com/SagerNet/sing-box/releases/download/v$version/sing-box-$version-windows-amd64.zip")
-          $securityWorkflow = $securityWorkflow.Replace(
-            "99185D75D314A07DBBA4A130C8AD986CBEB629A07927975636B341CA61F991DF",
-            $archiveHash.ToUpperInvariant())
+          $securityWorkflow = $securityWorkflow.Replace($oldArchiveHash, $archiveHash.ToUpperInvariant())
           $securityWorkflow = $securityWorkflow.Replace(
             "sing-box-$oldVersion-windows-amd64/sing-box.exe",
             "sing-box-$version-windows-amd64/sing-box.exe")
           $securityWorkflow = $securityWorkflow.Replace(
-            'ExpectedVersion = "1.14.4"',
+            ('ExpectedVersion = "{0}"' -f $oldVersion),
             ('ExpectedVersion = "{0}"' -f $version))
-          $securityWorkflow = $securityWorkflow.Replace(
-            "8F30682EE198855440D2A7FE070D5D3653793B2D01BB8C85EEA88F93BBE7C8B9",
-            $engineHash.ToUpperInvariant())
-          $oldExpectedVersion = 'ExpectedVersion = "' + $oldVersion + '"'
-          if ($securityWorkflow.Contains("v$oldVersion") -or $securityWorkflow.Contains("$oldVersion-windows-amd64") -or $securityWorkflow.Contains($oldExpectedVersion) -or $securityWorkflow.Contains("8F30682EE1988554") -or $securityWorkflow.Contains("99185D75D314A07D")) {
+          $securityWorkflow = $securityWorkflow.Replace($oldEngineHash, $engineHash.ToUpperInvariant())
+
+          $testStepPattern = '(?m)^      - name: Test VPN, IPC protocol and peer validation\r?\n        run:'
+          $testStepReplacement = '      - name: Test VPN, IPC protocol and peer validation' + [Environment]::NewLine +
+            '        env:' + [Environment]::NewLine +
+            '          KIMKIM_SINGBOX: ' + '${{ github.workspace }}/spike/singbox/sing-box.exe' + [Environment]::NewLine +
+            '        run:'
+          if ($securityWorkflow -notmatch $testStepPattern) { throw "Could not find the VPN/IPC integration test step." }
+          $securityWorkflow = [regex]::Replace($securityWorkflow, $testStepPattern, [System.Text.RegularExpressions.MatchEvaluator]{ param($m) $testStepReplacement }, 1)
+          if (-not $securityWorkflow.Contains('KIMKIM_SINGBOX: ${{ github.workspace }}/spike/singbox/sing-box.exe')) {
+            throw "The security workflow does not enable real sing-box integration tests."
+          }
+          if ($securityWorkflow.Contains($oldArchiveHash) -or $securityWorkflow.Contains($oldEngineHash) -or $securityWorkflow.Contains("v$oldVersion") -or $securityWorkflow.Contains("$oldVersion-windows-amd64")) {
             throw "Not all old sing-box pins were replaced in security-hardening.yml."
           }
           Set-Content -LiteralPath $securityWorkflowPath -Value $securityWorkflow -NoNewline -Encoding utf8
@@ -134,16 +148,18 @@ jobs:
           $securityDocPath = "docs/security-hardening.md"
           $securityDoc = Get-Content -LiteralPath $securityDocPath -Raw
           $securityDoc = $securityDoc.Replace("sing-box $oldVersion", "sing-box $version")
-          $oldArchiveDoc = "$oldVersion Windows x64 release archive SHA-256 " + [char]96 + "99185D75D314A07DBBA4A130C8AD986CBEB629A07927975636B341CA61F991DF" + [char]96
+          $oldArchiveDoc = "$oldVersion Windows x64 release archive SHA-256 " + [char]96 + $oldArchiveHash + [char]96
           $newArchiveDoc = "$version Windows x64 release archive SHA-256 " + [char]96 + $archiveHash.ToUpperInvariant() + [char]96
           $securityDoc = $securityDoc.Replace($oldArchiveDoc, $newArchiveDoc)
-          $oldEngineDoc = [char]96 + "8F30682EE198855440D2A7FE070D5D3653793B2D01BB8C85EEA88F93BBE7C8B9" + [char]96
+          $oldEngineDoc = [char]96 + $oldEngineHash + [char]96
           $newEngineDoc = [char]96 + $engineHash.ToUpperInvariant() + [char]96
           $securityDoc = $securityDoc.Replace($oldEngineDoc, $newEngineDoc)
-          $securityDoc = $securityDoc.Replace(
-            "Upstream published stable 1.14.10 on 18 December 2026; this is newer than the bundled version. Before the next Store release, update the bundled engine and pinned archive/binary digests to the latest tested stable release, then rerun the configuration, TUN and Windows VM regression suite.",
-            "The bundled engine is pinned to stable $version. The updater verifies the official release asset digest, the downloaded archive, the executable runtime version and the extracted binary hash before proposing a change. Rerun the configuration, TUN and Windows VM regression suite before adopting a newer stable release.")
-          if ($securityDoc.Contains("sing-box $oldVersion") -or $securityDoc.Contains("$oldVersion Windows x64 release archive") -or $securityDoc.Contains("8F30682EE1988554") -or $securityDoc.Contains("99185D75D314A07D")) {
+          $maintenancePattern = '(?s)### Engine maintenance note\r?\n.*?(?=\r?\n## Outstanding items)'
+          $maintenanceText = "### Engine maintenance note" + [Environment]::NewLine + [Environment]::NewLine +
+            "The bundled engine is pinned to stable $version. The updater verifies the official release asset digest, the downloaded archive, the executable runtime version and the extracted binary hash before proposing a change. The Windows security workflow runs the real sing-box integration tests against the bundled engine. Rerun the configuration, TUN and Windows VM regression suite before adopting a newer stable release." + [Environment]::NewLine
+          if ($securityDoc -notmatch $maintenancePattern) { throw "Could not find the engine maintenance note." }
+          $securityDoc = [regex]::Replace($securityDoc, $maintenancePattern, [System.Text.RegularExpressions.MatchEvaluator]{ param($m) $maintenanceText }, 1)
+          if ($securityDoc.Contains("sing-box $oldVersion") -or $securityDoc.Contains("$oldVersion Windows x64 release archive") -or $securityDoc.Contains($oldEngineHash) -or $securityDoc.Contains($oldArchiveHash)) {
             throw "Not all old sing-box references were replaced in security-hardening.md."
           }
           Set-Content -LiteralPath $securityDocPath -Value $securityDoc -NoNewline -Encoding utf8
