@@ -116,7 +116,7 @@ Do not state that LocalSystem is technically indispensable, that all routes are 
 GitHub-hosted GitHub-hosted Windows runner runner and attempts a real AppX deployment. The validation
 script records package identity, service registration/account, start/stop lifecycle, and
 before/after snapshots of adapters, Wintun-related PnP drivers, IPv4/IPv6 routes, and DNS.
-It removes the package and temporary Trusted People certificate in its cleanup path.
+It removes the package and the temporary development certificate from both LocalMachine Root and Trusted People stores in its cleanup path; the root trust is limited to the disposable hosted runner.
 The workflow uploads a diagnostic artifact on success or failure, including AppX deployment
 events, service details, driver-store inventory, network state, transcript, and a JSON report.
 
