@@ -47,12 +47,14 @@ jobs:
               Url = "https://github.com/SagerNet/sing-box/releases/download/v1.14.4/sing-box-1.14.4-windows-amd64.zip"
               ArchiveSha256 = "99185D75D314A07DBBA4A130C8AD986CBEB629A07927975636B341CA61F991DF"
               FilePath = "spike/singbox/sing-box.exe"
+              ArchiveRelativePath = "sing-box-1.14.4-windows-amd64/sing-box.exe"
               ExpectedVersion = "1.14.4"
             }
             "Wintun" = @{
               Url = "https://www.wintun.net/builds/wintun-0.14.1.zip"
               ArchiveSha256 = "07C256185D6EE3652E09FA55C0B673E2624B565E02C4B9091C79CA7D2F24EF51"
               FilePath = "spike/wintun/wintun/bin/amd64/wintun.dll"
+              ArchiveRelativePath = "wintun/bin/amd64/wintun.dll"
               ExpectedVersion = "0.14.1"
             }
           }
@@ -69,14 +71,12 @@ jobs:
             }
 
             Expand-Archive -LiteralPath $archive -DestinationPath $extract -Force
-            $fileName = [System.IO.Path]::GetFileName($component.FilePath)
-            $officialFile = Get-ChildItem -LiteralPath $extract -Filter $fileName -File -Recurse |
-              Select-Object -First 1
-            if (-not $officialFile) {
-              throw "Could not find $fileName in the verified upstream $name archive."
+            $officialFilePath = Join-Path $extract $component.ArchiveRelativePath
+            if (-not (Test-Path -LiteralPath $officialFilePath -PathType Leaf)) {
+              throw "Could not find $($component.ArchiveRelativePath) in the verified upstream $name archive."
             }
 
-            $officialFileHash = (Get-FileHash -LiteralPath $officialFile.FullName -Algorithm SHA256).Hash
+            $officialFileHash = (Get-FileHash -LiteralPath $officialFilePath -Algorithm SHA256).Hash
             $bundledFile = Get-Item -LiteralPath $component.FilePath
             $bundledFileHash = (Get-FileHash -LiteralPath $bundledFile.FullName -Algorithm SHA256).Hash
             if ($officialFileHash -ne $bundledFileHash) {
