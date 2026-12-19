@@ -183,12 +183,12 @@ public static class VpnServerConfigurationValidator
 
         if (address.AddressFamily == System.Net.Sockets.AddressFamily.InterNetworkV6)
         {
-            var bytes = address.GetAddressBytes();
-            if (IsIpv6WellKnownNat64Prefix(bytes))
+            var ipv6Bytes = address.GetAddressBytes();
+            if (IsIpv6WellKnownNat64Prefix(ipv6Bytes))
             {
                 // The well-known NAT64 prefix is globally reachable. Permit it only
                 // when the embedded IPv4 endpoint is itself globally routable.
-                return IsNonPublicAddress(new IPAddress(bytes[12..16]));
+                return IsNonPublicAddress(new IPAddress(ipv6Bytes[12..16]));
             }
 
             return address.Equals(IPAddress.IPv6Any)
@@ -198,8 +198,8 @@ public static class VpnServerConfigurationValidator
                 || IsIpv6SiteLocalAddress(address)
                 || IsIpv6UniqueLocalAddress(address)
                 || IsIpv6DocumentationAddress(address)
-                || !IsIpv6GlobalUnicast(bytes)
-                || IsIpv6SpecialPurposeRange(bytes);
+                || !IsIpv6GlobalUnicast(ipv6Bytes)
+                || IsIpv6SpecialPurposeRange(ipv6Bytes);
         }
 
         var bytes = address.GetAddressBytes();
