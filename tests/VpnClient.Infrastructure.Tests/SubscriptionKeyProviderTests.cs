@@ -31,6 +31,22 @@ public class SubscriptionKeyProviderTests : IDisposable
     }
 
     [Fact]
+    public async Task Fails_when_homepage_exceeds_the_response_size_limit_and_no_seed_exists()
+    {
+        var config = new V2NodesSourceConfig
+        {
+            HomePageUrl = "https://unit.test/",
+            SeedKey = null,
+        };
+        var oversizedHtml = new string('x', 1024 * 1024 + 1);
+        using var handler = new FakeHttpHandler(_ => FakeHttpHandler.Text(oversizedHtml));
+        using var http = new HttpClient(handler);
+        var provider = new SubscriptionKeyProvider(http, config, Path.Combine(_tempDir, "oversized-key.txt"));
+
+        await Assert.ThrowsAsync<VpnException>(() => provider.GetKeyAsync());
+    }
+
+    [Fact]
     public async Task Falls_back_to_seed_when_scraping_fails()
     {
         using var handler = new FakeHttpHandler(_ => FakeHttpHandler.Text("challenge", HttpStatusCode.Forbidden));
