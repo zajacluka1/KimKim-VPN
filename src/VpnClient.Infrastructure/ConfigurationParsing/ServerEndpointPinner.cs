@@ -72,6 +72,27 @@ public static class ServerEndpointPinner
         var selectedAddress = addresses.FirstOrDefault(
             address => address.AddressFamily == AddressFamily.InterNetwork) ?? addresses[0];
 
-        return configuration with { Host = selectedAddress.ToString() };
+        // sing-box must connect to the pinned address, but the TLS identity must stay
+        // bound to the original DNS host. Older catalog links often omit SNI and WS
+        // Host explicitly; in those cases the hostname is the correct default.
+        var originalHost = configuration.Host.TrimEnd('.');
+        var serverName = configuration.ServerName;
+        if (configuration.Security != VpnSecurityKind.None && string.IsNullOrWhiteSpace(serverName))
+        {
+            serverName = originalHost;
+        }
+
+        var hostHeader = configuration.HostHeader;
+        if (configuration.Transport == VpnTransportKind.Ws && string.IsNullOrWhiteSpace(hostHeader))
+        {
+            hostHeader = originalHost;
+        }
+
+        return configuration with
+        {
+            Host = selectedAddress.ToString(),
+            ServerName = serverName,
+            HostHeader = hostHeader,
+        };
     }
 }
