@@ -76,33 +76,6 @@ Copy-Item -LiteralPath $archivePath -Destination $newArchive -Force
 git rm -- $oldArchive
 if ($LASTEXITCODE -ne 0) { throw "Could not remove the superseded sing-box archive." }
 
-$securityWorkflow = $securityWorkflow.Replace(
-  "https://github.com/SagerNet/sing-box/releases/download/v$oldVersion/sing-box-$oldVersion-windows-amd64.zip",
-  "https://github.com/SagerNet/sing-box/releases/download/v$version/sing-box-$version-windows-amd64.zip")
-$securityWorkflow = $securityWorkflow.Replace($oldArchiveHash, $archiveHash.ToUpperInvariant())
-$securityWorkflow = $securityWorkflow.Replace(
-  "sing-box-$oldVersion-windows-amd64/sing-box.exe",
-  "sing-box-$version-windows-amd64/sing-box.exe")
-$securityWorkflow = $securityWorkflow.Replace(
-  ('ExpectedVersion = "{0}"' -f $oldVersion),
-  ('ExpectedVersion = "{0}"' -f $version))
-$securityWorkflow = $securityWorkflow.Replace($oldEngineHash, $engineHash.ToUpperInvariant())
-
-$testStepPattern = '(?m)^      - name: Test VPN, IPC protocol and peer validation\r?\n        run:'
-$testStepReplacement = '      - name: Test VPN, IPC protocol and peer validation' + [Environment]::NewLine +
-  '        env:' + [Environment]::NewLine +
-  '          KIMKIM_SINGBOX: ' + '${{ github.workspace }}/spike/singbox/sing-box.exe' + [Environment]::NewLine +
-  '        run:'
-if ($securityWorkflow -notmatch $testStepPattern) { throw "Could not find the VPN/IPC integration test step." }
-$securityWorkflow = [regex]::Replace($securityWorkflow, $testStepPattern, [System.Text.RegularExpressions.MatchEvaluator]{ param($m) $testStepReplacement }, 1)
-if (-not $securityWorkflow.Contains('KIMKIM_SINGBOX: ${{ github.workspace }}/spike/singbox/sing-box.exe')) {
-  throw "The security workflow does not enable real sing-box integration tests."
-}
-if ($securityWorkflow.Contains($oldArchiveHash) -or $securityWorkflow.Contains($oldEngineHash) -or $securityWorkflow.Contains("v$oldVersion") -or $securityWorkflow.Contains("$oldVersion-windows-amd64")) {
-  throw "Not all old sing-box pins were replaced in security-hardening.yml."
-}
-Set-Content -LiteralPath $securityWorkflowPath -Value $securityWorkflow -NoNewline -Encoding utf8
-
 $securityDocPath = "docs/security-hardening.md"
 $securityDoc = Get-Content -LiteralPath $securityDocPath -Raw
 # Update all version and digest references, including the narrative provenance history.
@@ -137,7 +110,24 @@ git config user.name "github-actions[bot]"
 git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
 $branch = "maintenance/sing-box-$version-$env:GITHUB_RUN_ID"
 git switch -c $branch
-git add -- "spike/singbox/sing-box.exe" $newArchive $securityWorkflowPath $securityDocPath $noticesPath
+$metadataPath = "build/sing-box-release.json"
+$metadata = [ordered]@{
+  version = $version
+  releaseUrl = $release.html_url
+  archiveName = $assetName
+  archiveSha256 = $archiveHash
+  archivePath = $newArchive
+  executablePath = "spike/singbox/sing-box.exe"
+  executableSha256 = $engineHash
+  runtimeVersion = $engineOutput
+  authenticodeStatus = $signature.Status.ToString()
+  libcronetPath = "spike/singbox/libcronet.dll"
+  libcronetSha256 = (Get-FileHash -LiteralPath "spike/singbox/libcronet.dll" -Algorithm SHA256).Hash.ToLowerInvariant()
+  verifiedUtc = [DateTime]::UtcNow.ToString("o")
+}
+$metadata | ConvertTo-Json -Depth 5 | Set-Content -LiteralPath $metadataPath -Encoding utf8
+
+git add -- "spike/singbox/sing-box.exe" $newArchive $securityDocPath $noticesPath $metadataPath
 git status --short
 git commit -m "Update bundled sing-box to $version"
 if ($LASTEXITCODE -ne 0) { throw "Could not create update commit." }
