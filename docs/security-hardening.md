@@ -24,6 +24,12 @@ This document records the controls implemented in the `security/store-hardening`
 - At most four IPC requests are executed concurrently in one session.
 - IPC frames are limited to 256 KiB; malformed JSON, null envelopes, unknown commands, duplicate active request IDs, and over-sized frames reject only that client session. The service recreates the pipe and remains running for the next legitimate client.
 
+### Untrusted catalog input and source identity
+- The user-facing privacy notice identifies `v2nodes.com` as the server-list provider and distinguishes it from the independent operators of individual VPN nodes.
+- The HTML key-discovery response is limited to 1 MiB. The subscription HTTP body is streamed with an 8 MiB hard ceiling even when Content-Length is absent.
+- Subscription decoding rejects invalid UTF-8, raw/decoded text above 8 MiB, more than 10,000 links, or any single link above 16 KiB. No partial catalogue is committed when these limits are exceeded.
+- The catalogue source is retrieved over HTTPS from the fixed `www.v2nodes.com` endpoints. The server-provided subscription is not cryptographically signed by the source; client-side hash references detect local configuration/reference mismatch, not a forged upstream catalogue.
+
 ### Privileged connection request validation
 - Before a pushed configuration is retained or passed to the VPN connection manager, the service validates the protocol, transport, security enum values, required credential fields, field lengths, control characters, ports, country, and server metadata.
 - The configuration reference is recomputed from the normalized configuration using SHA-256 and must match both the server reference and identifier.
