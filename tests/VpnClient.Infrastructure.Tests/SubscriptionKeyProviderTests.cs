@@ -1,3 +1,4 @@
+using VpnClient.Core.Errors;
 using System.Net;
 using VpnClient.Infrastructure.ServerCatalog;
 
