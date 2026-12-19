@@ -30,7 +30,13 @@ public static class TunnelVerification
         => async cancellationToken =>
         {
             var details = await prober.ProbeDetailedAsync(cancellationToken);
-            log?.Invoke($"verify: internetOk={details.Ok} via={details.OkUrl ?? "-"} exitIp={details.ExitIp ?? "-"} directIp={directExitIp ?? "-"}");
+            var exitIpChanged = details.ExitIp is not null
+                && directExitIp is not null
+                && !string.Equals(details.ExitIp, directExitIp, StringComparison.Ordinal);
+            log?.Invoke(
+                $"verify: internetOk={details.Ok} via={details.OkUrl ?? "-"} " +
+                $"exitIpAvailable={details.ExitIp is not null} directIpAvailable={directExitIp is not null} " +
+                $"exitIpChanged={(details.ExitIp is null || directExitIp is null ? "unknown" : exitIpChanged.ToString())}");
 
             if (!details.Ok)
             {
