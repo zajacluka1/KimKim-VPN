@@ -36,6 +36,7 @@ jobs:
         with:
           ref: main
           fetch-depth: 0
+          persist-credentials: true
 
       - name: Verify release, update pinned binary and open PR
         shell: pwsh
@@ -184,10 +185,6 @@ jobs:
           git commit -m "Update bundled sing-box to $version"
           if ($LASTEXITCODE -ne 0) { throw "Could not create update commit." }
 
-          $basic = [Convert]::ToBase64String([Text.Encoding]::ASCII.GetBytes("x-access-token:$env:GH_TOKEN"))
-          $env:GIT_CONFIG_COUNT = "1"
-          $env:GIT_CONFIG_KEY_0 = "http.https://github.com/.extraheader"
-          $env:GIT_CONFIG_VALUE_0 = "AUTHORIZATION: basic $basic"
           git push origin "HEAD:refs/heads/$branch"
           if ($LASTEXITCODE -ne 0) { throw "Could not push the verified update branch." }
 
