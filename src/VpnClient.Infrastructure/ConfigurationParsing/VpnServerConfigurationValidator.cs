@@ -199,7 +199,7 @@ public static class VpnServerConfigurationValidator
                 || IsIpv6UniqueLocalAddress(address)
                 || IsIpv6DocumentationAddress(address)
                 || !IsIpv6GlobalUnicast(bytes)
-                || IsIpv6SpecialPurposeNonRoutable(bytes);
+                || IsIpv6SpecialPurposeRange(bytes);
         }
 
         var bytes = address.GetAddressBytes();
@@ -239,11 +239,12 @@ public static class VpnServerConfigurationValidator
         return bytes.AsSpan(4, 8).IndexOfAnyExcept((byte)0) < 0;
     }
 
-    private static bool IsIpv6SpecialPurposeNonRoutable(byte[] bytes)
+    private static bool IsIpv6SpecialPurposeRange(byte[] bytes)
     {
-        // These special-purpose ranges are not general-purpose public VPN endpoints.
-        // 2001::/23 is the IETF protocol-assignment block; 2002::/16 is deprecated
-        // 6to4; 3fff::/20 is reserved for documentation.
+        // These special-purpose ranges are not accepted as general-purpose VPN server endpoints.
+        // The entire 2001::/23 IETF protocol-assignment block is rejected conservatively,
+        // including its more-specific special-purpose allocations. 2002::/16 is 6to4;
+        // 3fff::/20 is reserved for documentation.
         return (bytes[0] == 0x20 && bytes[1] == 0x01 && (bytes[2] & 0xfe) == 0x00)
             || (bytes[0] == 0x20 && bytes[1] == 0x02)
             || (bytes[0] == 0x3f && bytes[1] == 0xff && (bytes[2] & 0xf0) == 0x00);
