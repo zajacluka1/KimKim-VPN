@@ -20,7 +20,6 @@ on:
 
 permissions:
   contents: write
-  pull-requests: write
 
 concurrency:
   group: sing-box-updater-${{ github.ref }}
@@ -53,6 +52,7 @@ jobs:
           if ($version -notmatch '^\d+\.\d+\.\d+$') { throw "Version must be a stable x.y.z release." }
           if ($expectedArchiveHash -notmatch '^[0-9a-f]{64}$') { throw "Expected archive SHA-256 must contain exactly 64 hexadecimal characters." }
 
+          $apiBase = $env:API_URL.TrimEnd("/") + "/"
           $headers = @{
             Accept = "application/vnd.github+json"
             Authorization = "Bearer $env:GH_TOKEN"
@@ -194,32 +194,8 @@ jobs:
           git push origin "HEAD:refs/heads/$branch"
           if ($LASTEXITCODE -ne 0) { throw "Could not push the verified update branch." }
 
-          $repository = $env:REPOSITORY
-          $owner = $repository.Split("/")[0]
-          $existing = Invoke-RestMethod -Uri "$($env:API_URL)repos/$repository/pulls?state=open&head=$owner%3A$branch&base=main" -Headers $headers -Method Get
-          if (@($existing).Count -gt 0) {
-            Write-Host "An open update PR already exists: $($existing[0].html_url)"
-            exit 0
-          }
-
-          $body = @"
-          ## Verified upstream update
-          - Stable upstream release: sing-box $version
-          - Official archive: $assetName
-          - Official GitHub release digest: sha256:$archiveHash
-          - Bundled executable SHA-256: $engineHash
-          - Runtime version output: $($engineOutput -replace '\r?\n', '; ')
-          - Authenticode: $($signature.Status) (upstream release executable is unsigned)
-
-          The updater checked the published stable release metadata, matched the GitHub release asset digest against the pinned expected SHA-256, verified the downloaded archive, extracted exactly one executable, checked its runtime version, and compared the committed executable byte-for-byte by SHA-256.
-
-          CI and security-hardening checks must pass before this update is merged.
-          "@
-          $payload = @{
-            title = "Update bundled sing-box to $version"
-            head = $branch
-            base = "main"
-            body = $body
-          } | ConvertTo-Json -Depth 5
-          $created = Invoke-RestMethod -Uri "$($env:API_URL)repos/$repository/pulls" -Headers $headers -Method Post -Body $payload -ContentType "application/json"
-          Write-Host "Opened verified update PR: $($created.html_url)"
+          Write-Host "Pushed verified update branch: $branch"
+          Write-Host "Upstream release: v$version"
+          Write-Host "Official archive SHA-256: $archiveHash"
+          Write-Host "Bundled executable SHA-256: $engineHash"
+          Write-Host "Create a pull request from this branch after the workflow completes; CI is intentionally triggered by the repository GitHub App, not this GITHUB_TOKEN push."
