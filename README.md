@@ -133,7 +133,7 @@ Partner Center. Пакет не подписывается (Store подписы
 
 ### Windows VM integration validation
 
-Workflow **Windows VM MSIX validation** builds a fresh signed development MSIX on a clean GitHub-hosted GitHub-hosted Windows runner VM, verifies its signature with SignTool, trusts the temporary development certificate, and attempts a real AppX deployment. If installation succeeds, it verifies package identity, the packaged `KimKimVpnService` registration and LocalSystem account, exercises service start/stop, and removes the package. The temporary certificate is removed afterwards.
+Workflow **Windows VM MSIX validation** builds a fresh signed development MSIX on a clean GitHub-hosted Windows runner, verifies its signature with SignTool, trusts the temporary development certificate, and attempts a real AppX deployment. If installation succeeds, it verifies package identity, the packaged `KimKimVpnService` registration and LocalSystem account, exercises service start/stop, and removes the package. The temporary certificate is removed afterwards.
 
 Every run uploads a diagnostic artifact (including the structured JSON report, transcript, AppX deployment events, service state, driver inventory, network adapters, IPv4/IPv6 routes, DNS servers, and package/certificate files), including when validation fails. A failed deployment is intentionally a failed check; its AppX deployment activity and event log should be inspected rather than treating a successful build as proof of installability.
 
@@ -148,7 +148,7 @@ Pull requests run the Windows build and test suites. The dedicated
 Actions, audits direct and transitive NuGet packages, and checks the pinned
 sing-box binary hash while recording sing-box/Wintun provenance. Dependabot
 checks NuGet and GitHub Actions updates weekly. Dependency Review is currently
-unavailable because GitHub Dependency Graph is disabled for this repository.
+unavailable because GitHub Dependency Graph is disabled for this repository. The **Update sing-box stable engine** workflow verifies an official stable release archive and executable, then prepares a review branch; it never merges engine updates automatically.
 
 See [docs/security-hardening.md](docs/security-hardening.md) for implemented
 controls and the separate Windows VM evidence still required for service

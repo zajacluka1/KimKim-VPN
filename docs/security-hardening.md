@@ -113,7 +113,7 @@ Do not state that LocalSystem is technically indispensable, that all routes are 
 ## Automated Windows VM validation
 
 `.github/workflows/windows-vm-validation.yml` builds a signed development MSIX on a clean
-GitHub-hosted GitHub-hosted Windows runner runner and attempts a real AppX deployment. The validation
+GitHub-hosted Windows runner and attempts a real AppX deployment. The validation
 script records package identity, service registration/account, start/stop lifecycle, and
 before/after snapshots of adapters, Wintun-related PnP drivers, IPv4/IPv6 routes, and DNS.
 It removes the package and the temporary development certificate from both LocalMachine Root and Trusted People stores in its cleanup path; the root trust is limited to the disposable hosted runner.

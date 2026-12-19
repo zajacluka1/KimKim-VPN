@@ -36,6 +36,23 @@ jobs:
             Directory.Packages.props
             **/*.csproj
 
+      - name: Validate PowerShell maintenance scripts
+        shell: pwsh
+        run: |
+          $path = "build/update-sing-box.ps1"
+          $tokens = $null
+          $errors = $null
+          [System.Management.Automation.Language.Parser]::ParseFile(
+            (Resolve-Path -LiteralPath $path).Path,
+            [ref]$tokens,
+            [ref]$errors
+          ) | Out-Null
+          if ($errors.Count -gt 0) {
+            $errors | Format-List * | Out-String | Write-Output
+            throw "PowerShell syntax validation failed for $path."
+          }
+          Write-Host "PowerShell syntax validation passed: $path"
+
       - name: Verify and record bundled native binaries
         shell: pwsh
         run: |
