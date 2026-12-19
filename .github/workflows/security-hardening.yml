@@ -67,6 +67,12 @@ jobs:
               ArchiveRelativePath = "sing-box-1.14.4-windows-amd64/sing-box.exe"
               ExpectedVersion = "1.14.4"
             }
+            "libcronet" = @{
+              Url = "https://github.com/SagerNet/sing-box/releases/download/v1.14.4/sing-box-1.14.4-windows-amd64.zip"
+              ArchiveSha256 = "99185D75D314A07DBBA4A130C8AD986CBEB629A07927975636B341CA61F991DF"
+              FilePath = "spike/singbox/libcronet.dll"
+              ArchiveRelativePath = "sing-box-1.14.4-windows-amd64/libcronet.dll"
+            }
             "Wintun" = @{
               Url = "https://www.wintun.net/builds/wintun-0.14.1.zip"
               ArchiveSha256 = "07C256185D6EE3652E09FA55C0B673E2624B565E02C4B9091C79CA7D2F24EF51"
@@ -110,6 +116,7 @@ jobs:
 
           $components = @(
             @{ Name = "sing-box"; Path = "spike/singbox/sing-box.exe"; ExpectedSha256 = "8F30682EE198855440D2A7FE070D5D3653793B2D01BB8C85EEA88F93BBE7C8B9" },
+            @{ Name = "libcronet"; Path = "spike/singbox/libcronet.dll"; ExpectedSha256 = "3217C6260FBCA5F16072E0B79735742F40109A63BB0FF88FD6B96DD6B54A2928" },
             @{ Name = "Wintun"; Path = "spike/wintun/wintun/bin/amd64/wintun.dll"; ExpectedSha256 = "E5DA8447DC2C320EDC0FC52FA01885C103DE8C118481F683643CACC3220DAFCE" }
           )
           $report = @()
@@ -187,6 +194,8 @@ jobs:
         run: dotnet test tests/VpnClient.Infrastructure.Tests/VpnClient.Infrastructure.Tests.csproj -c Release --no-build --nologo
 
       - name: Test VPN, IPC protocol and peer validation
+        env:
+          KIMKIM_SINGBOX: ${{ github.workspace }}/spike/singbox/sing-box.exe
         run: dotnet test tests/VpnClient.Vpn.Tests/VpnClient.Vpn.Tests.csproj -c Release --no-build --nologo
 
       - name: Test WPF application
