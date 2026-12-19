@@ -28,7 +28,7 @@ $results = [ordered]@{
 }
 $installedPackage = $null
 $cert = $null
-$certAdded = $false
+$certStoresAdded = @()
 $failed = $false
 
 function Add-Error([string]$Message) {
@@ -72,14 +72,28 @@ try {
     $cert = New-Object System.Security.Cryptography.X509Certificates.X509Certificate2($CertificatePath)
     $results.certificateThumbprint = $cert.Thumbprint
     Write-Host "MSIX signature is verified by SignTool in the workflow before installation."
-    $store = New-Object System.Security.Cryptography.X509Certificates.X509Store(
-        [System.Security.Cryptography.X509Certificates.StoreName]::TrustedPeople,
-        [System.Security.Cryptography.X509Certificates.StoreLocation]::LocalMachine)
-    $store.Open([System.Security.Cryptography.X509Certificates.OpenFlags]::ReadWrite)
-    try {
-        $store.Add($cert)
-        $certAdded = $true
-    } finally { $store.Close() }
+    foreach ($storeName in @(
+        [System.Security.Cryptography.X509Certificates.StoreName]::Root,
+        [System.Security.Cryptography.X509Certificates.StoreName]::TrustedPeople
+    )) {
+        $store = New-Object System.Security.Cryptography.X509Certificates.X509Store(
+            $storeName,
+            [System.Security.Cryptography.X509Certificates.StoreLocation]::LocalMachine)
+        $store.Open([System.Security.Cryptography.X509Certificates.OpenFlags]::ReadWrite)
+        try {
+            $store.Add($cert)
+            $certStoresAdded += $storeName
+        } finally { $store.Close() }
+    }
+
+    $signtool = Get-ChildItem "C:/Program Files (x86)/Windows Kits/10/bin" -Recurse -Filter signtool.exe |
+        Where-Object { $_.FullName -match "x64" } |
+        Sort-Object { try { [version]$_.Directory.Parent.Name } catch { [version]"0.0" } } -Descending |
+        Select-Object -First 1
+    if (-not $signtool) { throw "signtool.exe not found" }
+    Write-Host "Verifying MSIX signature with $($signtool.FullName)"
+    & $signtool.FullName verify /pa /v $PackagePath
+    if ($LASTEXITCODE -ne 0) { throw "SignTool rejected the MSIX signature after trusting the temporary certificate." }
 
     $results.before = Get-SystemSnapshot
     try {
@@ -174,16 +188,18 @@ finally {
         $failed = $true
     }
 
-    if ($certAdded -and $cert) {
-        try {
-            $store = New-Object System.Security.Cryptography.X509Certificates.X509Store(
-                [System.Security.Cryptography.X509Certificates.StoreName]::TrustedPeople,
-                [System.Security.Cryptography.X509Certificates.StoreLocation]::LocalMachine)
-            $store.Open([System.Security.Cryptography.X509Certificates.OpenFlags]::ReadWrite)
-            try { $store.Remove($cert) } finally { $store.Close() }
-        } catch {
-            $results.errors += "Temporary certificate cleanup failed: $($_.Exception.Message)"
-            $failed = $true
+    if ($cert -and $certStoresAdded.Count -gt 0) {
+        foreach ($storeName in $certStoresAdded) {
+            try {
+                $store = New-Object System.Security.Cryptography.X509Certificates.X509Store(
+                    $storeName,
+                    [System.Security.Cryptography.X509Certificates.StoreLocation]::LocalMachine)
+                $store.Open([System.Security.Cryptography.X509Certificates.OpenFlags]::ReadWrite)
+                try { $store.Remove($cert) } finally { $store.Close() }
+            } catch {
+                $results.errors += "Temporary certificate cleanup failed for $storeName - $($_.Exception.Message)"
+                $failed = $true
+            }
         }
     }
     try { $results.after = Get-SystemSnapshot } catch {}
