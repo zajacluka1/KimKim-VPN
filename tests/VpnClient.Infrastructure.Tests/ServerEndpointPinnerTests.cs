@@ -21,6 +21,36 @@ public sealed class ServerEndpointPinnerTests
     }
 
     [Fact]
+    public async Task Defaults_missing_tls_server_name_to_the_original_dns_host()
+    {
+        var resolver = new StaticAddressResolver(IPAddress.Parse("93.184.216.34"));
+        var configuration = MakeConfiguration() with { ServerName = string.Empty };
+
+        var pinned = await ServerEndpointPinner.PinPublicAddressAsync(configuration, resolver);
+
+        Assert.Equal("93.184.216.34", pinned.Host);
+        Assert.Equal("vpn.example.net", pinned.ServerName);
+    }
+
+    [Fact]
+    public async Task Defaults_missing_websocket_host_header_to_the_original_dns_host()
+    {
+        var resolver = new StaticAddressResolver(IPAddress.Parse("93.184.216.34"));
+        var configuration = MakeConfiguration() with
+        {
+            Transport = VpnTransportKind.Ws,
+            ServerName = string.Empty,
+            HostHeader = string.Empty,
+        };
+
+        var pinned = await ServerEndpointPinner.PinPublicAddressAsync(configuration, resolver);
+
+        Assert.Equal("vpn.example.net", pinned.ServerName);
+        Assert.Equal("vpn.example.net", pinned.HostHeader);
+        Assert.Equal("93.184.216.34", pinned.Host);
+    }
+
+    [Fact]
     public async Task Rejects_a_mixed_public_and_private_dns_answer_set()
     {
         var resolver = new StaticAddressResolver(
