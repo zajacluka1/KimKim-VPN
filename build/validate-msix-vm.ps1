@@ -71,7 +71,7 @@ try {
 
     $cert = New-Object System.Security.Cryptography.X509Certificates.X509Certificate2($CertificatePath)
     $results.certificateThumbprint = $cert.Thumbprint
-    Write-Host "MSIX signature is verified by SignTool in the workflow before installation."
+    Write-Host "MSIX signature is verified by SignTool after temporarily trusting the development certificate."
     foreach ($storeName in @(
         [System.Security.Cryptography.X509Certificates.StoreName]::Root,
         [System.Security.Cryptography.X509Certificates.StoreName]::TrustedPeople
