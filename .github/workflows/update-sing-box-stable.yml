@@ -43,8 +43,6 @@ jobs:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           VERSION: ${{ inputs.version || '1.14.10' }}
           EXPECTED_ARCHIVE_SHA256: ${{ inputs.archive_sha256 || 'd7511909646e200c4e37ca518755d9c111d890eb41db7314e88c92c5f8005a77' }}
-          REPOSITORY: ${{ github.repository }}
-          API_URL: ${{ github.api_url }}
         run: |
           $ErrorActionPreference = "Stop"
           $version = $env:VERSION.Trim()
@@ -52,7 +50,6 @@ jobs:
           if ($version -notmatch '^\d+\.\d+\.\d+$') { throw "Version must be a stable x.y.z release." }
           if ($expectedArchiveHash -notmatch '^[0-9a-f]{64}$') { throw "Expected archive SHA-256 must contain exactly 64 hexadecimal characters." }
 
-          $apiBase = $env:API_URL.TrimEnd("/") + "/"
           $headers = @{
             Accept = "application/vnd.github+json"
             Authorization = "Bearer $env:GH_TOKEN"
